@@ -10,7 +10,7 @@ struct AudioLayout: Codable {
   var fit = false
 }
 
-private struct AudioProposal: Identifiable {
+struct AudioProposal: Identifiable {
   let id = UUID()
   let title: String
   let original: Project
@@ -319,7 +319,7 @@ struct ArrangePanel: View {
   }
 }
 
-private struct AudioReview: View {
+struct AudioReview: View {
   let s: Session
   let proposal: AudioProposal
   let applied: () -> Void
@@ -327,10 +327,15 @@ private struct AudioReview: View {
   @State private var player = AVPlayer()
   @State private var ready = false
   @State private var saved = false
+  @State private var before = false
   @State private var issue = ""
   var body: some View {
     NavigationStack {
       VStack(spacing: 18) {
+        Picker("Compare", selection: $before) {
+          Text("Before").tag(true)
+          Text("After").tag(false)
+        }.pickerStyle(.segmented).disabled(!ready && issue.isEmpty)
         VideoPlayer(player: player).overlay { if !ready && issue.isEmpty { ProgressView() } }
         Text(issue.isEmpty ? "Preview only · Apply saves one undoable edit" : issue).font(.callout)
         Button("Apply changes") {
@@ -340,20 +345,24 @@ private struct AudioReview: View {
             applied()
             dismiss()
           } catch { issue = error.localizedDescription }
-        }.buttonStyle(.borderedProminent).tint(lime).foregroundStyle(.black).disabled(!ready)
+        }.buttonStyle(.borderedProminent).tint(lime).foregroundStyle(.black).disabled(
+          !ready || before)
       }.padding().navigationTitle(proposal.title).navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Cancel") { dismiss() } }
     }.preferredColorScheme(.dark)
-      .task {
+      .task(id: before) {
+        player.pause()
+        ready = false
+        issue = ""
         do {
-          let edit = try await Edit.make(proposal.project, 540)
+          let edit = try await Edit.make(before ? proposal.original : proposal.project, 540)
           try Task.checkCancellation()
           player.replaceCurrentItem(with: edit.item())
           await player.seek(to: time(proposal.start))
           try Task.checkCancellation()
           ready = true
           player.play()
-        } catch { issue = error.localizedDescription }
+        } catch { if !Task.isCancelled { issue = error.localizedDescription } }
       }.onDisappear {
         player.pause()
         if !saved, let url = proposal.staged { try? files.removeItem(at: url) }

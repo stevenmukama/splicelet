@@ -29,6 +29,18 @@ With beat snapping enabled, drag the gold handle between video clips onto a beat
 
 **Preview sync** uses a separate player. Applying sync changes playback speeds and replaces transitions inside the selection. It keeps the source ranges and overall duration. Linked clip audio follows clip speed, except when that sound supplies the beat map, in which case it becomes an independent track. Review caption timing against the new cuts. Cancel leaves the draft untouched. Apply adds one step to the editor’s undo history.
 
+## Fine-tune the mix
+
+Open **Audio** and choose a waveform. Tap **Preview mix** in a tool, switch between **Before** and **After** to hear the same section, then apply from **After** or cancel. Each applied change takes one undo step. Existing projects keep their original linear curves until you select a new shape.
+
+- **Effects → Noise reduction** softens rumble and quiet background noise. Strong settings can also soften quiet syllables.
+- **Effects → Enhance voice** offers Natural, Studio, Warm and Clear with adjustable strength. These two effects render a separate audio file from the selected range and leave the original media intact.
+- **Volume → Duck** follows the selected foreground clip’s level. Adjust sensitivity, reduction, attack and release. Loud non-speech sounds can also trigger it. New ducking replaces earlier ducking on affected clips and preserves manual volume points. Select a background clip to remove ducking.
+- **Volume → Balance** uses gated RMS levels and peak headroom to adjust unlocked audible tracks. It leaves fades and volume points intact.
+- **Volume → Crossfade** overlaps the next clip by up to five seconds or half the shorter clip. Choose linear, smooth, equal power or exponential curves.
+- **Volume → Curves** changes interpolation between volume points. Copy points and paste them to fit another clip’s duration.
+- The stereo meter above the timeline follows preview playback. Tap it for a peak reading in dB. Red indicates levels near digital full scale.
+
 ## Arrange audio
 
 Open **Audio**, tap **Arrange** beside the snap icon, then tap waveforms to select them. You can also long-press a waveform and choose **Select**. Drag a selection or group together. The toolbar offers copy, paste at the playhead, duplicate, group, mute and delete.

@@ -452,6 +452,7 @@ struct Mixer: View {
         Spacer()
         Text(precise(s.p.duration)).foregroundStyle(.secondary)
       }.font(.system(size: 13, weight: .semibold, design: .monospaced)).tint(.white)
+      LevelMeter(s:s)
       tracks.frame(height: expanded ? nil : (panelIndex == 1 ? 226 : 205))
         .overlay(alignment: .top) {
           if !hud.isEmpty {

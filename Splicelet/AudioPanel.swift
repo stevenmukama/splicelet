@@ -8,7 +8,7 @@ struct AudioPanel: View {
   @State var name = ""
   @State var tone = Tone()
   @State var side = 0
-  @State var confirmDuck = false
+  @State var mixTool: MixTool?
   var body: some View {
     VStack(spacing: 7) {
       HStack(spacing: 4) {
@@ -75,12 +75,8 @@ struct AudioPanel: View {
         }
         Button("Cancel", role: .cancel) {}
       }
-      .confirmationDialog(
-        "Replace volume keyframes on overlapping unlocked tracks?", isPresented: $confirmDuck
-      ) {
-        Button("Duck other tracks") {
-          if let a = s.active { Task { await s.analyze(a, mode: "Duck") } }
-        }
+      .sheet(item: $mixTool) { tool in
+        if let a = s.active { MixInspector(s: s, a: a, tool: tool) }
       }
   }
   func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
@@ -190,6 +186,19 @@ struct AudioPanel: View {
     ).disabled(high <= 0)
   }
   @ViewBuilder func volume(_ a: Sound) -> some View {
+    HStack(spacing: 5) {
+      action("Curves", "point.topleft.down.to.point.bottomright.curvepath") { mixTool = .keys }
+      action("Crossfade", "arrow.triangle.2.circlepath") { mixTool = .transition }
+      action("Balance", "slider.horizontal.3") { mixTool = .balance }
+      action("Duck", "waveform.path.ecg") { mixTool = .duck }
+    }
+    if a.duck != nil {
+      Button("Remove ducking from this clip") {
+        var b = a
+        b.duck = nil
+        s.commit(b)
+      }.font(.caption.bold())
+    }
     let x = s.position - a.at + a.start
     let exists = a.keys.contains { abs($0.x - x) < 0.006 }
     HStack {
@@ -214,6 +223,10 @@ struct AudioPanel: View {
       Button("Reset") {
         var b = a
         b.keys = []
+        b.duck = nil
+        b.keyCurve = nil
+        b.incoming = nil
+        b.outgoing = nil
         b.fadeIn = 0
         b.fadeOut = 0
         b.volume = 1
@@ -249,15 +262,20 @@ struct AudioPanel: View {
         }
       }
     }
-    HStack {
-      Button("Crossfade") { s.crossfade(a) }
-      Spacer()
-      Button("Balance mix") { Task { await s.balance() } }
-      Spacer()
-      Button("Duck others") { confirmDuck = true }
-    }.font(.caption.bold())
   }
   @ViewBuilder func effects(_ a: Sound) -> some View {
+    HStack(spacing: 8) {
+      ForEach([MixTool.noise, .voice]) { tool in
+        Button {
+          mixTool = tool
+        } label: {
+          Label(tool.rawValue, systemImage: tool.icon).font(.caption.bold()).lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, minHeight: 38).foregroundStyle(lime)
+            .background(lime.opacity(0.12), in: .rect(cornerRadius: 12))
+        }
+      }
+    }
     HStack {
       Button("Voice") { tone = Tone(bass: -4, mid: 4, treble: 2, gate: true) }
       Button("Bass") { tone = Tone(bass: 6, mid: 1) }
@@ -315,7 +333,7 @@ struct AudioPanel: View {
     HStack {
       restore
       Spacer()
-      Button("Balance mix") { Task { await s.balance() } }
+      Button("Balance mix") { mixTool = .balance }
     }.font(.caption.bold())
   }
 }

@@ -127,13 +127,41 @@
         throw failure("Crossfade")
       }
       test.undo()
-      await test.analyze(a, mode: "Duck")
-      guard !test.lanes[1].keys.isEmpty else { throw failure("Ducking") }
+      let ducked = try await test.ducked(a, settings: DuckSettings())
+      guard let duck = ducked.sounds[1].duck, !duck.isEmpty, ducked.sounds[1].keys == b.keys,
+        test.p.sounds == q.sounds
+      else { throw failure("Ducking") }
+      let balanced = try await test.balanced()
+      guard balanced.sounds[0].volume < 1, balanced.sounds[0].keys == a.keys else {
+        throw failure("Balance")
+      }
+      let curved = try test.transition(a, seconds: 0.4, curve: .power)
+      guard abs(curved.sounds[1].at - 3.5) < 0.001, curved.sounds[1].incoming == .power else {
+        throw failure("Power fade")
+      }
+      var patterned = b.applyingPattern(a)
+      patterned.keyCurve = .smooth
+      guard patterned.keys.count == 5, abs(patterned.level(patterned.keys[2].x) - 0.2) < 0.001
+      else { throw failure("Copy points") }
+      let enhanced = try await AudioFiles.process(
+        a, folder: q.folder, tone: VoiceStyle.studio.tone(0.7))
+      let cleaned = try await AudioFiles.process(a, folder: q.folder, tone: Tone(cleanup: 0.7))
+      for item in [enhanced, cleaned] {
+        let result = try await MixFrame.scan(item, folder: q.folder)
+        guard result.contains(where: { $0.peak > 0.02 }), item.keys == a.keys,
+          abs(item.duration - a.duration) < 0.04
+        else { throw failure("Voice render") }
+      }
       try q.save()
       log("Checking M4A and automation")
       var mix = q
       mix.sounds = [a]
       let e = try await Edit.make(mix, 540)
+      let meter = try await MixFrame.read(
+        e.asset, mix: e.audio, range: CMTimeRange(start: time(0.5), duration: time(1)))
+      guard meter.count == 20, meter.contains(where: { $0.left > 0.01 && $0.right > 0.01 }) else {
+        throw failure("Stereo meter")
+      }
       let audio = try await AudioFiles.m4a(e.asset, mix: e.audio)
       let data = await waveform(audio)
       let original = await waveform(url)
@@ -155,7 +183,7 @@
         throw failure("FX duration or silence: \(fx.duration)")
       }
       log(
-        "PASS Beat Studio, waveform editing, cache, precision trim, range cut, undo, paste, crossfade, duck, M4A, EQ, pitch, speed, reverse, gate and normalize"
+        "PASS voice, noise reduction, ducking, loudness, crossfade curves, stereo meter, keyframe patterns, Beat Studio, waveform editing, cache, precision trim, range cut, undo, paste, crossfade, duck, M4A, EQ, pitch, speed, reverse, gate and normalize"
       )
     }
   }
