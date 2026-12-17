@@ -7,6 +7,19 @@ A native iPhone video editor built with SwiftUI, AVFoundation, Core Image and Sp
 - Generate and correct timed captions with optional word highlighting.
 - Save drafts locally and export MP4 video or an M4A audio mix.
 
+## Animate titles and time lyrics
+
+In **Text**, type a title and choose **Fade**, **Rise**, **Pop** or **Slide**. Adjust the motion duration and use the adjacent play button to review the title. The animation shortens automatically for brief titles. **Still** restores static text.
+
+In **Captions**, generate a transcript or choose **Type a caption**. With an existing transcript, move the playhead into a gap and tap **+** to add a line. Open **Caption style** to pick the font, accent, dark background, size and position for all lines.
+
+- **Line** displays the whole phrase with optional highlighting of the current word.
+- **Karaoke** colors each word as it starts and keeps earlier words highlighted.
+- **Reveal** shows words in sequence without moving the text already on screen.
+- **One word** centers the current word on its own.
+
+Tap a line to seek or its pencil to edit. Adjust the start and end with sliders or 50 ms steps. **Start tap sync** plays a short lead-in. Tap the displayed word as it begins, repeat through the line, then save. Clear incomplete taps to go back to automatic spacing. Changing a line’s word count redistributes timing unless you record taps. Caption times are tied to the project, so check them after moving music or changing video speed.
+
 ## Add sound from another video
 
 Move the playhead to the desired start time. In **Audio**, tap **+ Audio → Extract from video** and choose a video in Photos. For files stored elsewhere, choose **Audio or video from Files**. The editor saves a separate audio track in your draft and selects it for trimming. Your original video and its sound stay in place.

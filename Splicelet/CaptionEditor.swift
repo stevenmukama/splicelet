@@ -13,7 +13,6 @@ struct CaptionEditor: View {
   @State private var job: Task<Void, Never>?
   @State private var replace = false
   @State private var editing: Caption?
-  @State private var correction = ""
   @State private var remove = false
   var body: some View {
     NavigationStack {
@@ -50,6 +49,7 @@ struct CaptionEditor: View {
               Text(
                 "Words appear in time with the audio. Review the transcript before exporting, especially for songs."
               ).multilineTextAlignment(.center).font(.subheadline).foregroundStyle(.secondary)
+              Button("Type a caption") { addLine() }.buttonStyle(.bordered)
             }.padding(.vertical, 18)
           }
           ScrollView {
@@ -59,6 +59,12 @@ struct CaptionEditor: View {
                   Text("Transcript").font(.headline)
                   Spacer()
                   Text("\(cc.lines.count) lines").font(.caption).foregroundStyle(.secondary)
+                  Button {
+                    addLine()
+                  } label: {
+                    Image(systemName: "plus.circle.fill").frame(width: 32, height: 32)
+                  }
+                  .accessibilityLabel("Add caption at playhead")
                   Menu {
                     Button("Generate again") { replace = true }
                     Button("Remove captions", role: .destructive) { remove = true }
@@ -67,15 +73,7 @@ struct CaptionEditor: View {
                   }
                 }
                 DisclosureGroup("Caption style") {
-                  Toggle("Highlight current word", isOn: setting(\.highlight, true))
-                  HStack {
-                    Text("Size")
-                    Slider(value: setting(\.scale, 1.0), in: 0.65...1.45)
-                  }
-                  HStack {
-                    Text("Position")
-                    Slider(value: setting(\.placement, 0.82), in: 0.1...0.9)
-                  }
+                  styles(cc)
                 }.font(.subheadline).padding(12).background(panel, in: .rect(cornerRadius: 14))
                 LazyVStack(spacing: 6) {
                   ForEach(cc.lines) { line in
@@ -94,7 +92,6 @@ struct CaptionEditor: View {
                       }
                       Button {
                         s.pause()
-                        correction = line.text
                         editing = line
                       } label: {
                         Image(systemName: "pencil").frame(width: 30, height: 36)
@@ -123,7 +120,7 @@ struct CaptionEditor: View {
           }.padding(24).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
         }
       }
-      .navigationTitle("Auto captions").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle("Captions").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Done") {
@@ -156,15 +153,8 @@ struct CaptionEditor: View {
       } message: {
         Text(failureMessage)
       }
-      .alert(
-        "Edit caption",
-        isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
-        presenting: editing
-      ) { line in
-        TextField("Words", text: $correction)
-        Button("Save") { change(line, correction) }
-        Button("Delete line", role: .destructive) { change(line, "") }
-        Button("Cancel", role: .cancel) {}
+      .sheet(item: $editing) { line in
+        CaptionTiming(s: s, line: line)
       }
       .confirmationDialog(
         "Replace existing captions?", isPresented: $replace, titleVisibility: .visible
@@ -240,16 +230,16 @@ struct CaptionEditor: View {
         s.apply(q, s.index, jump: false, merge: true)
       })
   }
-  func change(_ line: Caption, _ text: String) {
-    var p = s.p
-    guard let i = p.captions?.lines.firstIndex(where: { $0.id == line.id }) else { return }
-    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      p.captions?.lines.remove(at: i)
-    } else {
-      p.captions?.lines[i].replace(text)
+  func addLine() {
+    s.pause()
+    let lines = s.p.captions?.lines ?? []
+    let start = s.position
+    let end = min(start + 2.5, lines.first(where: { $0.at > start })?.at ?? s.p.duration)
+    guard end - start >= 0.05, !lines.contains(where: { $0.at <= start && $0.end > start }) else {
+      failureMessage = "Move the playhead to a gap or edit the current line with the pencil."
+      return
     }
-    if p.captions?.lines.isEmpty == true { p.captions = nil }
-    s.apply(p, s.index, jump: false)
+    editing = Caption(words: [Spoken(text: "", at: start, end: end)])
   }
   func generate() {
     guard #available(iOS 26.0, *), job == nil else { return }

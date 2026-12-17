@@ -55,6 +55,7 @@ struct Caption: Codable, Identifiable, Equatable {
 }
 struct Captions: Codable, Equatable {
   var lines: [Caption]
+  var mode: CaptionMode?, accent: WordColor?, face: String?, box: Bool?
   var highlight = true, placement = 0.82, scale = 1.0
 }
 
@@ -173,6 +174,8 @@ enum LocalSpeech {
       source.volume = 1
       source.muted = false
       source.keys = []
+      source.duck = nil
+      source.groupID = nil
       source.fadeIn = 0
       source.fadeOut = 0
       p.sounds = [source]
@@ -209,7 +212,9 @@ final class CaptionOverlay: @unchecked Sendable {
     guard low > 0 else { return frame }
     let line = lines[low - 1]
     guard now < line.end else { return frame }
-    let active = captions.highlight ? (line.words.lastIndex { $0.at <= now } ?? 0) : -1
+    let mode = captions.mode ?? .line
+    let active =
+      (mode != .line || captions.highlight) ? (line.words.lastIndex { $0.at <= now } ?? 0) : -1
     lock.lock()
     defer { lock.unlock() }
     if let cached, cached.0 == line.id, cached.1 == active {
@@ -220,16 +225,32 @@ final class CaptionOverlay: @unchecked Sendable {
     style.alignment = .center
     style.lineBreakMode = .byWordWrapping
     let str = NSMutableAttributedString()
+    let accent = (captions.accent ?? .lime).ink
+    let font = Lettering(face: captions.face ?? "Bold").font(n)
+    let shadow = NSShadow()
+    shadow.shadowColor = UIColor.black
+    shadow.shadowBlurRadius = n * 0.12
+    shadow.shadowOffset = CGSize(width: 0, height: n * 0.035)
     for (i, word) in line.words.enumerated() {
+      if mode == .solo && i != active { continue }
+      let hidden = mode == .reveal && i > active
+      let highlighted = mode == .karaoke ? i <= active : i == active
+      let base =
+        captions.accent == .white && active >= 0
+        ? UIColor.white.withAlphaComponent(0.55) : UIColor.white
+      var attributes: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: hidden ? UIColor.clear : (highlighted ? accent : base),
+        .paragraphStyle: style,
+      ]
+      if captions.box == false && !hidden {
+        attributes[.shadow] = shadow
+        attributes[.strokeColor] = UIColor.black
+        attributes[.strokeWidth] = -3.0
+      }
       str.append(
-        NSAttributedString(
-          string: (i == 0 ? "" : " ") + word.text,
-          attributes: [
-            .font: UIFont.systemFont(ofSize: n, weight: .heavy),
-            .foregroundColor: i == active
-              ? UIColor(red: 0.78, green: 1, blue: 0.4, alpha: 1) : UIColor.white,
-            .paragraphStyle: style,
-          ]))
+        NSAttributedString(string: (str.length == 0 ? "" : " ") + word.text, attributes: attributes)
+      )
     }
     let pad = n * 0.34
     let maxW = size.width * 0.92
@@ -242,8 +263,11 @@ final class CaptionOverlay: @unchecked Sendable {
     let fmt = UIGraphicsImageRendererFormat()
     fmt.scale = 1
     let image = UIGraphicsImageRenderer(size: canvas, format: fmt).image { _ in
-      UIColor.black.withAlphaComponent(0.76).setFill()
-      UIBezierPath(roundedRect: CGRect(origin: .zero, size: canvas), cornerRadius: n * 0.32).fill()
+      if captions.box != false {
+        UIColor.black.withAlphaComponent(0.76).setFill()
+        UIBezierPath(roundedRect: CGRect(origin: .zero, size: canvas), cornerRadius: n * 0.32)
+          .fill()
+      }
       str.draw(
         with: CGRect(origin: .zero, size: canvas).insetBy(dx: pad, dy: pad), options: options,
         context: nil)

@@ -45,6 +45,45 @@
         try JSONDecoder().decode(Project.self, from: Data(contentsOf: p.json)).captions
           == p.captions
       else { throw failure("Caption persistence") }
+      let first = lines[0]
+      let marks = [0.1, 0.32, 0.72, 1.1, 1.8]
+      let tapped = first.timed(text: first.text, from: 0, to: 2.35, marks: marks)
+      guard tapped.words.map(\.at) == marks, tapped.end == 2.35, tapped.id == first.id else {
+        throw failure("Tap timing")
+      }
+      let rescaled = tapped.timed(text: "Welcome to a new world", from: 0.25, to: 2.5, marks: [])
+      guard abs(rescaled.words[1].at - 0.47) < 0.0001, rescaled.end == 2.5 else {
+        throw failure("Rescaled words")
+      }
+      let rewritten = first.timed(text: "A new line", from: 0, to: 1.5, marks: [])
+      guard rewritten.words.map(\.at) == [0, 0.5, 1] else { throw failure("New words") }
+      p.captions?.lines[0] = tapped
+      p.captions?.accent = .gold
+      p.captions?.face = "Rounded"
+      p.captions?.placement = 0.87
+      p.clips[0].typeStyle.motion = .rise
+      p.clips[0].typeStyle.motionTime = 0.6
+      p.clips[1].typeStyle.motion = .pop
+      let bounds = CGRect(x: 0, y: 0, width: 320, height: 568)
+      let frame = CIImage(color: .black).cropped(to: bounds)
+      let context = CIContext()
+      for mode in CaptionMode.allCases {
+        p.captions?.mode = mode
+        guard let cc = p.captions else { throw failure("Missing captions") }
+        let overlay = CaptionOverlay(cc)
+        let early = overlay.draw(frame, at: 0.15, size: bounds.size)
+        let late = overlay.draw(frame, at: 1.4, size: bounds.size)
+        guard let x = context.createCGImage(early, from: bounds),
+          let y = context.createCGImage(late, from: bounds),
+          UIImage(cgImage: x).pngData() != UIImage(cgImage: y).pngData()
+        else { throw failure("Static caption " + mode.rawValue) }
+      }
+      p.captions?.mode = .karaoke
+      try p.save()
+      let saved = try JSONDecoder().decode(Project.self, from: Data(contentsOf: p.json))
+      guard saved.captions == p.captions, saved.clips == p.clips else {
+        throw failure("Styled draft")
+      }
       current = p
       log("Exporting timed captions")
       let movie = try await Media.export(p, 720)
@@ -56,7 +95,9 @@
         try UIImage(cgImage: img).pngData()?.write(
           to: root.appendingPathComponent("caption-\(t).png"))
       }
-      log("PASS caption grouping, draft persistence and export")
+      log(
+        "PASS caption grouping, manual tap sync, time scaling, four caption modes, title motion persistence and export"
+      )
     }
   }
 #endif

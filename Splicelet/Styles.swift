@@ -4,6 +4,7 @@ import SwiftUI
 
 struct Lettering: Codable, Equatable {
   var face = "Bold", align = 1, box = false, outline = false, shadow = true, spacing = 0.0
+  var motion: TitleMotion?, motionTime: Double?
   static let faces = ["Bold", "Classic", "Rounded", "Serif", "Mono", "Italic", "Condensed"]
   func font(_ n: CGFloat) -> UIFont {
     switch face {
@@ -164,6 +165,7 @@ struct TitleTools: View {
           }.tint(.pink)
         }
       }
+      TitleMotionBar(s: s)
       ScrollView(.horizontal, showsIndicators: false) {
         HStack {
           ForEach(Lettering.faces, id: \.self) { name in
