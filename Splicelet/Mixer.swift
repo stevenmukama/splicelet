@@ -29,6 +29,7 @@ struct Lane: View {
   let height: Double
   let selected: Bool
   @Binding var panelIndex: Int
+  @Binding var selectionMode: Bool
   @Binding var expanded: Bool
   @Binding var hud: String
   @Binding var loupe: [Float]
@@ -47,15 +48,21 @@ struct Lane: View {
   @State private var isDragging = false
   @GestureState private var touching = false
   var role: AudioRole { AudioRole(rawValue: category) ?? a.defaultRole }
-  var tint: Color { role.tint }
-  var editing: Bool { selected && panelIndex == 1 && a.locked != true }
+  var tint: Color { a.hue.map { Color(hue: $0, saturation: 0.7, brightness: 1) } ?? role.tint }
+  var editing: Bool {
+    !selectionMode && selected && panelIndex == 1 && a.locked != true && a.volumeLocked != true
+  }
   var body: some View {
     let c = draft ?? a
-    let scale = max(1, w) / span
-    let x = (c.at - origin) * scale
-    let end = (c.end - origin) * scale
-    let left = max(0, x)
-    let visible = max(isDragging ? 1 : 0, min(w, end) - left)
+    let timelineWidth = max(1, w)
+    let scale = timelineWidth / span
+    let startTime = c.at - origin
+    let endTime = c.end - origin
+    let x = startTime * scale
+    let end = endTime * scale
+    let left = max(0.0, x)
+    let unclipped = min(timelineWidth, end) - left
+    let visible = isDragging ? max(1.0, unclipped) : max(0.0, unclipped)
     let local = (left - x) / scale
     ZStack(alignment: .leading) {
       Color.clear.allowsHitTesting(false)
@@ -64,11 +71,11 @@ struct Lane: View {
           HStack(spacing: 4) {
             Image(
               systemName: c.locked == true
-                ? "lock.fill" : c.muted ? "speaker.slash.fill" : role.icon)
+                ? "lock.fill" : s.isMuted(c) ? "speaker.slash.fill" : role.icon)
             Text(c.name).lineLimit(1)
             Spacer(minLength: 0)
             if visible > 162 { Text(String(format: "%.2fs", c.duration)).monospacedDigit() }
-            if selected && visible > 110 && c.locked != true {
+            if !selectionMode && selected && visible > 110 && c.locked != true {
               Image(systemName: "arrow.up.arrow.down").frame(width: 24, height: 21)
                 .overlay {
                   WavePan(
@@ -105,31 +112,48 @@ struct Lane: View {
             endPoint: .bottom)
         )
         .clipShape(.rect(cornerRadius: 9))
-        .opacity(c.muted || (s.soloID != nil && s.soloID != c.id) ? 0.42 : 1)
+        .opacity(s.isMuted(c) || (s.soloID != nil && s.soloID != c.id) ? 0.42 : 1)
+        .overlay(alignment: .topTrailing) {
+          if s.selectedSounds.contains(a.id) {
+            Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(lime).padding(
+              7)
+          }
+        }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { loc in
+          if selectionMode {
+            s.toggleSelection(a)
+            return
+          }
           choose(origin + (left + loc.x) / scale)
           expanded = true
           panelIndex = 1
         }
         .onTapGesture { loc in
-          if !editing || loc.y < 21 { choose(origin + (left + loc.x) / scale) }
+          if selectionMode {
+            s.toggleSelection(a)
+          } else if !editing || loc.y < 21 {
+            choose(origin + (left + loc.x) / scale)
+          }
         }
-        .gesture(drag(0, scale), including: c.locked == true || editing ? .subviews : .all)
+        .gesture(
+          drag(0, scale),
+          including: c.locked == true || c.positionLocked == true || editing ? .subviews : .all
+        )
         .overlay {
           RoundedRectangle(cornerRadius: 9).strokeBorder(
             selected ? tint : tint.opacity(0.22), lineWidth: selected ? 1.6 : 0.7
           ).allowsHitTesting(false)
         }
         .overlay(alignment: .leading) {
-          if selected && !editing && c.locked != true
+          if !selectionMode && selected && !editing && c.locked != true && c.positionLocked != true
             && ((x >= -0.5 && visible > 54) || (isDragging && handle == -1))
           {
             grip(-1, scale)
           }
         }
         .overlay(alignment: .trailing) {
-          if selected && !editing && c.locked != true
+          if !selectionMode && selected && !editing && c.locked != true && c.positionLocked != true
             && ((end <= w + 0.5 && visible > 54) || (isDragging && handle == 1))
           {
             grip(1, scale)
@@ -140,6 +164,10 @@ struct Lane: View {
             ForEach(AudioRole.allCases, id: \.self) { item in
               Button(item.rawValue, systemImage: item.icon) { category = item.rawValue }
             }
+          }
+          Button("Select", systemImage: "checkmark.circle") {
+            selectionMode = true
+            s.toggleSelection(a)
           }
           Button("Copy", systemImage: "doc.on.doc") { s.clipboard = a }
           Button(s.soloID == a.id ? "End solo" : "Solo", systemImage: "headphones") { s.solo(a) }
@@ -181,11 +209,13 @@ struct Lane: View {
   func updateDrag(_ side: Int, _ scale: Double) {
     let d = displacement / scale + scrolled
     let raw = (side == 1 ? a.end : a.at) + d
-    let t = s.snapTime(raw, for: a, tolerance: 7 / scale)
+    let skip = side == 0 ? Set(s.moving(a).map(\.id)) : [a.id]
+    let t = s.snapTime(raw, for: a, tolerance: 7 / scale, excluding: skip)
     var b = a
     var hit = abs(t - raw) > 0.00001
     if side == 0 {
-      let r = s.snapTime(raw + a.duration, for: a, tolerance: 7 / scale) - a.duration
+      let r =
+        s.snapTime(raw + a.duration, for: a, tolerance: 7 / scale, excluding: skip) - a.duration
       b.at = max(0, min(s.p.duration - 0.04, hit ? t : r))
       hit = hit || abs(r - raw) > 0.00001
     } else {
@@ -198,10 +228,7 @@ struct Lane: View {
       }
     }
     if hit && !snapped { UISelectionFeedbackGenerator().selectionChanged() }
-    s.beatGuide =
-      hit
-      ? (s.nearestBeat(side == 1 ? b.end : b.at, tolerance: 0.002)
-        ?? s.nearestBeat(b.end, tolerance: 0.002)) : nil
+    s.beatGuide = hit ? (side == 1 || (side == 0 && t == raw) ? b.end : b.at) : nil
     snapped = hit
     draft = b
     hud = (hit ? "Snap  " : "") + precise(side == 1 ? b.end : b.at) + "  •  " + precise(b.duration)
@@ -252,7 +279,13 @@ struct Lane: View {
         }
       }.onEnded { _ in
         if let draft, isDragging, draft != a {
-          s.commit(draft)
+          if side == 0 {
+            do {
+              s.apply(try s.arrange(.move(draft.at - a.at), s.moving(a)), s.index, jump: false)
+            } catch { s.error = error.localizedDescription }
+          } else {
+            s.commit(draft)
+          }
           if side != 0 {
             s.seek(side < 0 ? draft.at : draft.end)
             s.followPlayhead()
@@ -279,6 +312,19 @@ struct Mixer: View {
   @State private var fit = false
   @State private var rowOrder = [UUID]()
   @State private var frozen: [[Sound]]?
+  @State private var selectMode = false
+  @State private var layout = AudioLayout()
+  @Environment(\.scenePhase) private var phase
+  var layoutKey: String { "audio.layout." + s.p.id.uuidString }
+  func remember() {
+    layout.order = rowOrder
+    layout.zoom = scale
+    layout.fit = fit
+    layout.playhead = s.position
+    if let data = try? JSONEncoder().encode(layout) {
+      UserDefaults.standard.set(data, forKey: layoutKey)
+    }
+  }
   @AppStorage("audio.rowHeight") private var size = 1
   private var rowHeight: Double {
     panelIndex == 1 ? max(92, Double(44 + size * 18)) : Double(44 + size * 18)
@@ -299,8 +345,9 @@ struct Mixer: View {
       ForEach(row) { a in
         Lane(
           s: s, a: a, w: width, origin: origin, span: span, height: rowHeight,
-          selected: active == a.id,
-          panelIndex: $panelIndex, expanded: $expanded, hud: $hud, loupe: $loupe,
+          selected: selectMode ? s.selectedSounds.contains(a.id) : active == a.id,
+          panelIndex: $panelIndex, selectionMode: $selectMode, expanded: $expanded, hud: $hud,
+          loupe: $loupe,
           reorder: { offset in
             var ordered = rows
             let target = min(rows.count - 1, max(0, i + offset))
@@ -322,16 +369,26 @@ struct Mixer: View {
   }
   var body: some View {
     VStack(spacing: 8) {
-      HStack(spacing: 14) {
+      HStack(spacing: 10) {
         Button(action: close) {
           Label("Done", systemImage: "chevron.left").font(.subheadline.bold())
         }
         Spacer()
         Button {
+          selectMode.toggle()
+          s.pause()
+          s.selectedSounds.removeAll()
+          if selectMode, let a = s.active { s.selectedSounds = [a.id] }
+        } label: {
+          Label("Arrange", systemImage: "checklist").font(.caption.bold()).foregroundStyle(
+            selectMode ? lime : .white)
+        }.accessibilityLabel("Arrange audio")
+        Button {
           s.snapping.toggle()
         } label: {
-          Label("Snap", systemImage: "scope").font(.caption.bold()).foregroundStyle(
-            s.snapping ? lime : .gray)
+          Image(systemName: "scope").font(.body.bold()).frame(width: 30, height: 32)
+            .foregroundStyle(
+              s.snapping ? lime : .gray)
         }.accessibilityLabel("Snap to edits")
         Button {
           withAnimation { expanded.toggle() }
@@ -363,8 +420,10 @@ struct Mixer: View {
             Task { await shareMix() }
           }
         } label: {
-          Label("Audio", systemImage: "plus").font(.subheadline.bold()).padding(.horizontal, 12)
-            .frame(height: 32).background(lime, in: Capsule()).foregroundStyle(.black)
+          Label("Audio", systemImage: "plus").font(.subheadline.bold()).fixedSize().padding(
+            .horizontal, 10
+          )
+          .frame(height: 32).background(lime, in: Capsule()).foregroundStyle(.black)
         }
       }.tint(.white)
       HStack(spacing: 12) {
@@ -458,8 +517,31 @@ struct Mixer: View {
           }
         }
       }.font(.caption.bold()).tint(.white).frame(height: 25)
-      AudioPanel(s: s, tab: $panelIndex, mark: $mark).frame(height: 184)
+      if selectMode {
+        ArrangePanel(s: s, layout: $layout, selecting: $selectMode).frame(height: 184)
+      } else {
+        AudioPanel(s: s, tab: $panelIndex, mark: $mark).frame(height: 184)
+      }
     }
+    .onAppear {
+      if let data = UserDefaults.standard.data(forKey: layoutKey),
+        let saved = try? JSONDecoder().decode(AudioLayout.self, from: data)
+      {
+        layout = saved
+        rowOrder = saved.order
+        scale = saved.zoom
+        fit = saved.fit
+        if s.position == 0 && !s.playing {
+          s.seek(saved.playhead)
+          s.followPlayhead()
+        }
+      }
+    }
+    .onDisappear {
+      remember()
+      s.selectedSounds.removeAll()
+    }
+    .onChange(of: phase) { if phase != .active { remember() } }
     .onChange(of: s.audioNotice) {
       if !s.audioNotice.isEmpty {
         panelIndex = 0
@@ -515,7 +597,9 @@ struct Mixer: View {
       let span = max(0.08, s.p.duration / scale)
       let origin = fit ? 0 : s.position - span / 2
       let unit = max(1, w) / span
-      let sounds = s.lanes
+      let sounds = s.lanes.filter { a in
+        !layout.hidden.contains(a.id) && a.groupID.map(layout.collapsed.contains) != true
+      }
       let rows = orderedRows(sounds, origin, span)
       let active = s.active?.id
       let cursor = (s.position - origin) * unit
@@ -564,7 +648,11 @@ struct Mixer: View {
             }
           }
         if sounds.isEmpty {
-          Text("Tap + Audio to add a recording, music or video sound.").foregroundStyle(.secondary)
+          Text(
+            s.lanes.isEmpty
+              ? "Tap + Audio to add a recording, music or video sound."
+              : "Tracks hidden. Open Arrange to show them."
+          ).foregroundStyle(.secondary)
             .font(.subheadline).multilineTextAlignment(.center).frame(
               maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -577,6 +665,10 @@ struct Mixer: View {
           }
         }
       }.overlay(alignment: .topLeading) {
+        if let guide = s.beatGuide {
+          Rectangle().fill(lime.opacity(0.85)).frame(width: 1.5).offset(x: (guide - origin) * unit)
+            .allowsHitTesting(false)
+        }
         BeatGuides(
           beats: rhythm, origin: origin, unit: unit, position: s.position, playing: s.playing,
           guide: s.beatGuide

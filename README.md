@@ -29,6 +29,21 @@ With beat snapping enabled, drag the gold handle between video clips onto a beat
 
 **Preview sync** uses a separate player. Applying sync changes playback speeds and replaces transitions inside the selection. It keeps the source ranges and overall duration. Linked clip audio follows clip speed, except when that sound supplies the beat map, in which case it becomes an independent track. Review caption timing against the new cuts. Cancel leaves the draft untouched. Apply adds one step to the editor’s undo history.
 
+## Arrange audio
+
+Open **Audio**, tap **Arrange** beside the snap icon, then tap waveforms to select them. You can also long-press a waveform and choose **Select**. Drag a selection or group together. The toolbar offers copy, paste at the playhead, duplicate, group, mute and delete.
+
+Tap **Arrange** for more controls.
+
+- Set a start time in seconds, nudge by 1, 10 or 100 ms, align starts or ends, distribute clips or close the first or all gaps in the selection. Gap closing preserves overlaps.
+- Set the selection’s volume and color, or lock entire clips, positions or volumes. Select one track to replace its sound from an audio or video file. Replacement keeps the existing start, name and compatible fades and volume automation. A shorter source shortens the clip.
+- Repeat one clip a chosen number of times or fill to the end, trimming the final copy. Optional crossfades overlap by up to 250 ms. The limit is 256 additional copies per edit.
+- Tap a group name to select its members. Rename, lock, mute or collapse groups. Hidden tracks and collapsed groups still play. Track visibility, order, zoom and playhead are remembered locally per project.
+
+Ripple delete defaults to off. When enabled, deleting clips or cutting out a section moves later independent audio left. Overlapping deleted spans count once. Position locks and linked video audio stay in place. Editing linked sound independently can detach it from the video. Original media files stay intact.
+
+Preview timing changes, repeats, replacements and selection deletions before applying. Each applied arrangement is one undo step.
+
 ## Run in Xcode
 
 Open `Splicelet.xcodeproj` in Xcode 26 or later. Choose the Splicelet scheme and an iPhone simulator, then press Run. Tap **Try demo** to explore the editor.

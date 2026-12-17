@@ -228,7 +228,13 @@ struct Edit {
     }
     for sound in project.sounds {
       try Task.checkCancellation()
-      if let layer = try await sound.insert(project, into: asset, until: cursor) {
+      var audible = sound
+      if let group = sound.groupID,
+        let settings = project.audioGroups?.first(where: { $0.id == group })
+      {
+        if settings.muted { audible.muted = true }
+      }
+      if let layer = try await audible.insert(project, into: asset, until: cursor) {
         mix.append(layer)
       }
     }

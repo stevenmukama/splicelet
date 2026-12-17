@@ -46,7 +46,15 @@ extension Session {
     p.clips.indices.compactMap { i in
       guard let range = audioRanges[p.clips[i].file], range.isValid else { return nil }
       return p.original(i, range: range)
-    } + p.sounds
+    }
+      + p.sounds.map { sound in
+        guard let group = sound.groupID,
+          let groupInfo = (p.audioGroups ?? []).first(where: { $0.id == group })
+        else { return sound }
+        var result = sound
+        if groupInfo.locked { result.locked = true }
+        return result
+      }
   }
   func isLinked(_ a: Sound) -> Bool { p.clips.contains { $0.id == a.id && $0.detached != true } }
   func detach(_ a: Sound) {
@@ -56,14 +64,18 @@ extension Session {
     apply(q, index, jump: false)
   }
   func deleteSound(_ a: Sound) {
-    var q = p
-    q.materialize(a)
-    q.sounds.removeAll { $0.id == a.id }
-    selectedSound = nil
-    apply(q, index, jump: false)
+    do {
+      let next = try arrange(.delete, [a])
+      apply(next, index, jump: false)
+      selectedSound = nil
+    } catch { self.error = error.localizedDescription }
   }
   func resetAudio(_ id: UUID) {
     guard let i = p.clips.firstIndex(where: { $0.id == id }) else { return }
+    guard !lanes.contains(where: { $0.sourceID == id && $0.protected }) else {
+      error = "Unlock audio before resetting."
+      return
+    }
     var q = p
     q.sounds.removeAll { $0.sourceID == id }
     q.clips[i].detached = nil
@@ -79,10 +91,10 @@ extension Session {
     busy = "Balancing audio…"
     defer { busy = "" }
     var q = p
-    let audible = lanes.filter { !$0.muted && $0.volume > 0 && $0.at < p.duration }
+    let audible = lanes.filter { !isMuted($0) && $0.volume > 0 && $0.at < p.duration }
     var levels = [String: [Float]]()
     var changed = false
-    for a in audible where a.locked != true {
+    for a in audible where a.locked != true && a.volumeLocked != true {
       if levels[a.file] == nil {
         levels[a.file] = await waveform(p.folder.appendingPathComponent(a.file))
       }

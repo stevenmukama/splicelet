@@ -8,6 +8,8 @@ struct Sound: Identifiable, Codable, Equatable {
     muted = false
   var automation: [GainPoint]?, locked: Bool?
   var speed: Double?, sourceID: UUID?
+  var groupID: UUID?
+  var positionLocked: Bool?, volumeLocked: Bool?, hue: Double?
   var end: Double { at + duration }
   static func read(_ url: URL, file: String, at: Double, limit: Double) async throws -> Sound {
     guard let a = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first else {
@@ -73,6 +75,12 @@ extension Session {
   }
   func update(_ a: Sound, merge: Bool = false) {
     var q = p
+    if let old = p.sounds.first(where: { $0.id == a.id }) {
+      do { try old.validate(a, in: p) } catch {
+        self.error = error.localizedDescription
+        return
+      }
+    }
     if isLinked(a), let original = lanes.first(where: { $0.id == a.id }),
       let i = q.clips.firstIndex(where: { $0.id == a.id })
     {
@@ -96,6 +104,10 @@ extension Session {
   }
   func splitSound() {
     guard var a = active else { return }
+    guard !a.protected else {
+      error = "Unlock audio before splitting."
+      return
+    }
     var q = p
     q.materialize(a)
     guard let i = q.sounds.firstIndex(where: { $0.id == a.id }) else { return }
