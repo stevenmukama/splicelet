@@ -22,6 +22,56 @@
       var a = Sound(
         file: "pulse.caf", name: "Studio vocal", length: 4, at: 0, duration: 3.9, volume: 1,
         fadeIn: 0.25, fadeOut: 0.4)
+      var draft = p
+      draft.sounds = [0.0, 1, 2].map {
+        Sound(file: a.file, name: "Test", length: 4, at: $0, duration: 0.5)
+      }
+      let legacy = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(draft))
+      guard legacy == draft, legacy.rippleAudio == nil, legacy.audioGroups == nil else {
+        throw failure("Legacy draft")
+      }
+      let editor = Session(draft)
+      let pair = Array(draft.sounds.prefix(2))
+      let grouped = try editor.arrange(.group, pair)
+      guard grouped.audioGroups?.count == 1, grouped.sounds[0].groupID == grouped.sounds[1].groupID
+      else { throw failure("Group") }
+      editor.p = grouped
+      let moved = try editor.arrange(.move(0.25), editor.moving(grouped.sounds[0]))
+      guard moved.sounds.map(\.at) == [0.25, 1.25, 2] else { throw failure("Move group") }
+      editor.p.audioGroups?[0].locked = true
+      guard (try? editor.arrange(.delete, editor.lanes)) == nil else { throw failure("Group lock") }
+      editor.p = draft
+      let duplicate = try editor.arrange(.duplicate, pair)
+      guard duplicate.sounds.map(\.at) == [0, 1, 2, 1.5, 2.5] else {
+        throw failure("Duplicate selection")
+      }
+      let closed = try editor.arrange(.closeGaps(firstOnly: false), editor.lanes)
+      guard closed.sounds.map(\.at) == [0, 0.5, 1] else { throw failure("Close gaps") }
+      var replacementSource = draft.sounds[1]
+      replacementSource.start = 0.5
+      replacementSource.keys = [.init(x: 0.6, level: 0.2)]
+      replacementSource.hue = 0.3
+      editor.p.sounds[1] = replacementSource
+      let replaced = try editor.arrange(.replace(a), [replacementSource]).sounds[1]
+      guard replaced.id == replacementSource.id, replaced.at == 1, replaced.start == 0,
+        replaced.hue == replacementSource.hue, replaced.keys.count == 3,
+        abs(replaced.keys[1].x - 0.1) < 0.001
+      else { throw failure("Replace trimmed audio") }
+      editor.p = draft
+      editor.p.rippleAudio = true
+      editor.p.sounds[1].at = 0.25
+      let overlap = try editor.arrange(.delete, Array(editor.lanes.prefix(2)))
+      guard overlap.sounds.map(\.at) == [1.25] else { throw failure("Overlap ripple") }
+      editor.p.sounds = draft.sounds
+      let ripple = try editor.arrange(.delete, pair)
+      guard ripple.sounds.map(\.at) == [1] else { throw failure("Ripple delete") }
+      editor.apply(ripple, 0, jump: false)
+      editor.undo()
+      guard editor.p.sounds == draft.sounds else { throw failure("Undo arrangement") }
+      let repeated = try editor.arrange(.loop(nil, 0.1), [pair[0]])
+      guard let tail = repeated.sounds.last, abs(tail.end - draft.duration) < 0.001,
+        tail.fadeIn == 0.1
+      else { throw failure("Loop to end") }
       a.keys = [
         GainPoint(x: 0.5, level: 1), GainPoint(x: 1.1, level: 0.2), GainPoint(x: 1.7, level: 0.9),
       ]

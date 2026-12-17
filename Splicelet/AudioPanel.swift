@@ -28,6 +28,11 @@ struct AudioPanel: View {
       if let a = s.active {
         if tab == 2 {
           BeatPanel(s: s, a: a)
+        } else if let group = s.p.group(a), group.locked {
+          Spacer()
+          Label(group.name, systemImage: "lock.fill")
+          Text("Unlock this group in Arrange.").font(.caption)
+          Spacer()
         } else if a.locked == true {
           Spacer()
           Label(a.name, systemImage: "lock.fill")

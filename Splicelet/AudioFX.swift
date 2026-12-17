@@ -147,6 +147,10 @@ enum AudioFiles {
     b.volume = tone.normalize ? 1 : a.volume
     b.muted = a.muted
     b.sourceID = a.sourceID
+    b.groupID = a.groupID
+    b.hue = a.hue
+    b.positionLocked = a.positionLocked
+    b.volumeLocked = a.volumeLocked
     b.fadeIn = a.fadeIn / tone.rate
     b.fadeOut = a.fadeOut / tone.rate
     b.keys = a.keys.map { GainPoint(x: ($0.x - a.start) / tone.rate, level: $0.level) }
@@ -157,6 +161,10 @@ enum AudioFiles {
 extension Session {
   func applyEffects(_ a: Sound, _ tone: Tone) async {
     pause()
+    guard !a.protected else {
+      error = "Unlock this clip before rendering effects."
+      return
+    }
     busy = "Processing audio…"
     defer { busy = "" }
     do {

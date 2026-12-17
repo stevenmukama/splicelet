@@ -82,11 +82,11 @@ extension Session {
     player.play()
     playing = true
   }
-  func snapTime(_ v: Double, for a: Sound, tolerance: Double) -> Double {
+  func snapTime(_ v: Double, for a: Sound, tolerance: Double, excluding: Set<UUID> = []) -> Double {
     guard snapping else { return v }
     var stops = [0.0, p.duration, position]
     stops += p.clips.indices.map { p.offset($0) }
-    for b in lanes where b.id != a.id { stops += [b.at, b.end] }
+    for b in lanes where b.id != a.id && !excluding.contains(b.id) { stops += [b.at, b.end] }
     if let hit = nearestBeat(v, tolerance: tolerance) { stops.append(hit) }
     return stops.filter { abs($0 - v) < tolerance }.min { abs($0 - v) < abs($1 - v) } ?? v
   }
@@ -96,6 +96,10 @@ extension Session {
     update(a, merge: merge)
   }
   func cutMiddle(_ a: Sound, from x: Double, to y: Double) {
+    guard !a.protected else {
+      error = "Unlock audio before cutting."
+      return
+    }
     let l = min(x, y)
     let r = max(x, y)
     guard l - a.at >= 0.04, a.end - r >= 0.04, r - l >= 0.01 else {
@@ -111,23 +115,22 @@ extension Session {
     right.fadeIn = 0
     right.id = UUID()
     q.sounds[i] = left
+    if q.rippleAudio == true {
+      q.ripple([(l, r)])
+      right.at = l
+    }
     q.sounds.insert(right, at: i + 1)
     selectedSound = right.id
     apply(q, index, jump: false)
   }
   func pasteSound() {
-    guard var b = clipboard else { return }
-    b.id = UUID()
-    b.sourceID = nil
-    b.locked = false
-    soloID = nil
-    position = audioInsertionTime
-    b.at = position
-    b.name += " copy"
-    var q = p
-    q.sounds.append(b)
-    selectedSound = b.id
-    apply(q, index, jump: false)
+    guard let first = clipboard else { return }
+    do {
+      let q = try arrange(.paste(audioInsertionTime), [first] + extraCopies)
+      soloID = nil
+      selectedSound = q.sounds[p.sounds.count].id
+      apply(q, index, jump: false)
+    } catch { self.error = error.localizedDescription }
   }
   func solo(_ a: Sound) {
     pause()
@@ -143,8 +146,12 @@ extension Session {
     return q
   }
   func crossfade(_ a: Sound) {
+    guard !a.protected else {
+      error = "Unlock audio before crossfading."
+      return
+    }
     guard
-      let next = lanes.filter({ $0.id != a.id && $0.at > a.at && $0.locked != true }).min(by: {
+      let next = lanes.filter({ $0.id != a.id && $0.at > a.at && !$0.protected }).min(by: {
         $0.at < $1.at
       })
     else {
@@ -213,7 +220,9 @@ extension Session {
       var q = p
       var changed = false
       for var other in lanes
-      where other.id != a.id && other.locked != true && other.at < a.end && other.end > a.at {
+      where other.id != a.id && other.locked != true && other.volumeLocked != true
+        && other.at < a.end && other.end > a.at
+      {
         var pts = [GainPoint]()
         for region in intervals where region.lowerBound < other.end && region.upperBound > other.at
         {
@@ -237,6 +246,10 @@ extension Session {
       } else {
         error = "Add overlapping audio before ducking."
       }
+      return
+    }
+    guard !a.protected else {
+      error = "Unlock audio before removing silence."
       return
     }
     guard intervals.count <= 60 else {

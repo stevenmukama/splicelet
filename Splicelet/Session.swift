@@ -125,6 +125,10 @@ import SwiftUI
     restore(project, i, jump, alreadySaved: alreadySaved)
   }
   func restore(_ project: Project, _ i: Int, _ jump: Bool, alreadySaved: Bool = false) {
+    selectedSounds = selectedSounds.filter { id in
+      project.sounds.contains(where: { $0.id == id })
+        || project.clips.contains(where: { $0.id == id && $0.detached != true })
+    }
     p = project
     index = min(i, p.clips.count - 1)
     if !alreadySaved { p.updated = Date() }
@@ -216,7 +220,8 @@ import SwiftUI
   var recordingStart = 0.0
   var audioRanges = [String: CMTimeRange]()
   var loopRange: ClosedRange<Double>?
-  var clipboard: Sound?
+  var clipboard: Sound? { didSet { extraCopies = [] } }
+  var extraCopies = [Sound]()
   var soloID: UUID?
   var snapBeats = true
   var beatGuide: Double?
@@ -225,4 +230,5 @@ import SwiftUI
   var audioNotice = ""
   var pickAudioVideo = false
   var selectedSound: UUID?
+  var selectedSounds: Set<UUID> = []
 }

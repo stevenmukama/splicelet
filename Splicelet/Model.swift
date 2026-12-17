@@ -69,6 +69,8 @@ struct Clip: Codable, Identifiable, Equatable {
 struct Project: Codable, Identifiable, Equatable {
   var id = UUID(), name = "Untitled", updated = Date(), clips = [Clip](),
     canvas = CanvasSize.vertical
+  var audioGroups: [AudioGroup]?
+  var rippleAudio: Bool?
   var beatMap: BeatMap?
   var captions: Captions?
   var layers: [Sound]?
