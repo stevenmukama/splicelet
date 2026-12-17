@@ -78,7 +78,12 @@ struct Segment {
     img = img.composited(over: CIImage(color: .black)).cropped(to: bounds)
     let fraction = (now - start) / c.duration
     if let text, fraction >= c.appear && fraction <= c.disappear {
-      img = text.composited(over: img)
+      let title = (c.typeStyle.motion ?? .still).render(
+        text,
+        elapsed: (fraction - c.appear) * c.duration,
+        remaining: (c.disappear - fraction) * c.duration,
+        length: c.typeStyle.motionTime ?? 0.35)
+      img = title.composited(over: img)
     }
     return img.cropped(to: bounds)
   }
