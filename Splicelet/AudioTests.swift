@@ -35,6 +35,30 @@
         throw failure("Trim precision")
       }
       let test = Session(q)
+      let before = test.p
+      let shifted = a.editingPoint(1, local: 1.3, level: 0.66)
+      let limited = shifted.editingPoint(1, local: 3, level: 1.5)
+      let cropped = a.trimmed(true, to: 0.9, limit: 4)
+      let inserted = cropped.editingPoint(nil, local: 0.6, level: 0.3)
+      let faded = a.settingFade(incoming: true, seconds: 10)
+      guard shifted.keys[1] == GainPoint(x: 1.3, level: 0.66),
+        limited.keys[1].x < a.keys[2].x, limited.keys[1].level == 1,
+        inserted.keys.contains(GainPoint(x: 1.5, level: 0.3)),
+        inserted.keys.first == a.keys.first,
+        inserted.editingPoint(nil, local: 0.6, level: 1) == inserted,
+        abs(faded.fadeIn + faded.fadeOut - a.duration) < 0.0001,
+        a.settingFade(incoming: false, seconds: -1).fadeOut == 0,
+        before == test.p
+      else { throw failure("Direct waveform editing") }
+      test.commit(shifted)
+      guard test.p.sounds == [shifted, b] else { throw failure("Waveform changed another track") }
+      test.undo()
+      guard test.p.sounds == before.sounds && test.p.clips == before.clips else {
+        throw failure("Waveform undo")
+      }
+      let decoded = await WaveBank.shared.values(url)
+      let cached = await WaveBank.shared.values(url)
+      guard decoded == cached, !decoded.isEmpty else { throw failure("Waveform cache") }
       test.cutMiddle(a, from: 0.4, to: 1.1)
       guard test.lanes.count == 3, abs(test.lanes[1].start - 1.1) < 0.0001 else {
         throw failure("Range removal")
@@ -79,7 +103,7 @@
         throw failure("FX duration or silence: \(fx.duration)")
       }
       log(
-        "PASS precision trim, range cut, undo, paste, crossfade, duck, M4A, EQ, pitch, speed, reverse, gate and normalize"
+        "PASS waveform editing, cache, precision trim, range cut, undo, paste, crossfade, duck, M4A, EQ, pitch, speed, reverse, gate and normalize"
       )
     }
   }
