@@ -1,0 +1,14 @@
+.build/
+.sim/
+.DS_Store
+xcuserdata/
+.releaseCC/
+DerivedData/
+Previews/
+LocalSigning.xcconfig
+*.mobileprovision
+*.p12
+*.p8
+*.xcuserstate
+.env
+.env.*

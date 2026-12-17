@@ -1,0 +1,2 @@
+// Optional developer-specific signing settings.
+#include? "LocalSigning.xcconfig"
