@@ -221,6 +221,7 @@ import SwiftUI
   var audioRanges = [String: CMTimeRange]()
   var loopRange: ClosedRange<Double>?
   var clipboard: Sound? { didSet { extraCopies = [] } }
+  var volumePattern: Sound?
   var extraCopies = [Sound]()
   var soloID: UUID?
   var snapBeats = true

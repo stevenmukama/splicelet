@@ -38,7 +38,8 @@ extension Sound {
     }
     if volumeLocked == true
       && (volume != next.volume || muted != next.muted || keys != next.keys || fadeIn != next.fadeIn
-        || fadeOut != next.fadeOut)
+        || fadeOut != next.fadeOut || keyCurve != next.keyCurve || incoming != next.incoming
+        || outgoing != next.outgoing || duck != next.duck)
     {
       throw failure("Unlock the clip volume first.")
     }
@@ -177,6 +178,7 @@ extension Session {
       b.duration = min(first.duration, staged.duration)
       b.speed = nil
       b.start = 0
+      b.duck = first.duck?.map { GainPoint(x: $0.x - first.start, level: $0.level) }
       if !first.keys.isEmpty {
         let finish = first.start + b.duration
         var points = [GainPoint(x: 0, level: first.level(first.start))]

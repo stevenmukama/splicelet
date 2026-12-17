@@ -4,6 +4,7 @@ import SwiftUI
 struct Tone: Equatable {
   var bass = 0.0, mid = 0.0, treble = 0.0, pitch = 0.0, rate = 1.0, reverse = false, gate = false,
     normalize = false
+  var cleanup = 0.0, presence = 0.0
 }
 enum AudioFiles {
   static func m4a(_ asset: AVAsset, mix: AVAudioMix? = nil, range: CMTimeRange? = nil) async throws
@@ -44,6 +45,14 @@ enum AudioFiles {
     }
     let channels = Int(fmt.channelCount)
     var gain: Float = 1
+    var floor: Float = 0
+    if tone.cleanup > 0 {
+      let levels = try await MixFrame.scan(a, folder: folder).map(\.rms).filter { $0 > 0.00005 }
+        .sorted()
+      if let loud = levels.last {
+        floor = Float(min(0.04, loud * 0.18, levels[levels.count / 5] * 1.8))
+      }
+    }
     if tone.normalize {
       var peak: Float = 0
       while input.framePosition < input.length {
@@ -60,6 +69,14 @@ enum AudioFiles {
       let writer = try AVAudioFile(forWriting: temp, settings: fmt.settings)
       var done: Int64 = 0
       var level: Float = 0
+      let amount = Float(tone.cleanup)
+      let voice = Float(tone.presence)
+      let cutoff = Float(exp(-2 * Double.pi * (45 + tone.cleanup * 60) / fmt.sampleRate))
+      var low = Array(repeating: Float(0), count: channels)
+      var power: Float = 0
+      let smoothing = Float(1 - exp(-1 / (fmt.sampleRate * 0.008)))
+      var reduction: Float = 1
+      let release = Float(1 - exp(-1 / (fmt.sampleRate * 0.08)))
       while done < input.length {
         try Task.checkCancellation()
         let n = min(4096, input.length - done)
@@ -78,7 +95,24 @@ enum AudioFiles {
         }
         for k in 0..<count {
           var peak: Float = 0
-          for c in 0..<channels { peak = max(peak, abs(d[c][k])) }
+          for c in 0..<channels {
+            if amount > 0 {
+              low[c] += (1 - cutoff) * (d[c][k] - low[c])
+              d[c][k] -= amount * low[c]
+            }
+            peak = max(peak, abs(d[c][k]))
+          }
+          if amount > 0 || voice > 0 {
+            power += smoothing * (peak * peak - power)
+            let rms = sqrt(max(0, power))
+            let ratio = min(1, rms / max(0.0001, floor * 1.6))
+            let target = 1 - amount * 0.94 * (1 - ratio * ratio)
+            reduction += (target - reduction) * (target > reduction ? smoothing * 4 : release)
+            // Linked channels keep the stereo image stable as speech changes level.
+            let compression = pow(max(1, rms / 0.13), -0.6 * voice)
+            peak *= reduction * compression
+            for c in 0..<channels { d[c][k] *= reduction * compression * (1 + voice * 0.45) }
+          }
           level = max(peak, level * 0.9995)
           let factor = gain * (tone.gate ? min(1, level / 0.02) : 1)
           for c in 0..<channels { d[c][k] *= factor }
@@ -103,6 +137,7 @@ enum AudioFiles {
       b.gain = Float([tone.bass, tone.mid, tone.treble][i])
       b.bypass = false
     }
+    pitch.bypass = tone.pitch == 0 && tone.rate == 1
     pitch.pitch = Float(tone.pitch * 100)
     pitch.rate = Float(tone.rate)
     engine.connect(node, to: eq, format: fmt)
@@ -115,6 +150,8 @@ enum AudioFiles {
     defer { engine.stop() }
     let file = UUID().uuidString + ".m4a"
     let dest = folder.appendingPathComponent(file)
+    var keep = false
+    defer { if !keep { try? files.removeItem(at: dest) } }
     do {
       let out = try AVAudioFile(
         forWriting: dest,
@@ -129,6 +166,17 @@ enum AudioFiles {
         let n = AVAudioFrameCount(min(4096, total - engine.manualRenderingSampleTime))
         let status = try engine.renderOffline(n, to: buffer)
         if status == .success && buffer.frameLength > 0 {
+          if tone.presence > 0 || tone.cleanup > 0, let data = buffer.floatChannelData {
+            for c in 0..<channels {
+              for i in 0..<Int(buffer.frameLength) {
+                let sample = data[c][i]
+                if abs(sample) > 0.85 {
+                  let soft = 0.85 + 0.13 * tanh((abs(sample) - 0.85) / 0.13)
+                  data[c][i] = sample < 0 ? -soft : soft
+                }
+              }
+            }
+          }
           try out.write(from: buffer)
           stalls = 0
         } else {
@@ -143,7 +191,11 @@ enum AudioFiles {
     b.at = a.at
     b.speed = rate
     b.length /= rate
-    b.duration = b.length
+    b.duration = min(b.length, a.duration / tone.rate)
+    b.keyCurve = a.keyCurve
+    b.incoming = a.incoming
+    b.outgoing = a.outgoing
+    b.duck = a.duck?.map { GainPoint(x: ($0.x - a.start) / tone.rate, level: $0.level) }
     b.volume = tone.normalize ? 1 : a.volume
     b.muted = a.muted
     b.sourceID = a.sourceID
@@ -155,6 +207,7 @@ enum AudioFiles {
     b.fadeOut = a.fadeOut / tone.rate
     b.keys = a.keys.map { GainPoint(x: ($0.x - a.start) / tone.rate, level: $0.level) }
     b.normalize()
+    keep = true
     return b
   }
 }

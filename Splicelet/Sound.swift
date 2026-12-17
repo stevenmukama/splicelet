@@ -10,6 +10,8 @@ struct Sound: Identifiable, Codable, Equatable {
   var speed: Double?, sourceID: UUID?
   var groupID: UUID?
   var positionLocked: Bool?, volumeLocked: Bool?, hue: Double?
+  var keyCurve: GainCurve?, incoming: GainCurve?, outgoing: GainCurve?
+  var duck: [GainPoint]?
   var end: Double { at + duration }
   static func read(_ url: URL, file: String, at: Double, limit: Double) async throws -> Sound {
     guard let a = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first else {
@@ -85,7 +87,9 @@ extension Session {
       let i = q.clips.firstIndex(where: { $0.id == a.id })
     {
       if a.start == original.start && a.duration == original.duration && a.at == original.at
-        && a.keys.isEmpty && a.locked != true && a.name == original.name && a.file == original.file
+        && a.keys.isEmpty && a.keyCurve == nil && a.duck == nil && a.incoming == nil
+        && a.outgoing == nil && a.locked != true && a.name == original.name
+        && a.file == original.file
         && a.speed == original.speed
       {
         q.clips[i].volume = a.volume

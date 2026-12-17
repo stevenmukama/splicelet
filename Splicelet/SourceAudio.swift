@@ -86,40 +86,6 @@ extension Session {
     selectedSound = id
     apply(q, i)
   }
-  func balance() async {
-    pause()
-    busy = "Balancing audio…"
-    defer { busy = "" }
-    var q = p
-    let audible = lanes.filter { !isMuted($0) && $0.volume > 0 && $0.at < p.duration }
-    var levels = [String: [Float]]()
-    var changed = false
-    for a in audible where a.locked != true && a.volumeLocked != true {
-      if levels[a.file] == nil {
-        levels[a.file] = await waveform(p.folder.appendingPathComponent(a.file))
-      }
-      guard let values = levels[a.file], !values.isEmpty else { continue }
-      let low = max(0, min(values.count - 1, Int(a.start / a.length * Double(values.count))))
-      let high = min(
-        values.count,
-        max(low + 1, Int(ceil((a.start + a.duration) / a.length * Double(values.count)))))
-      let sorted = values[low..<high].filter { $0 > 0.001 }.sorted()
-      guard !sorted.isEmpty else { continue }
-      let peak = Double(sorted[Int(Double(sorted.count - 1) * 0.95)])
-      let simultaneous = audible.filter { $0.at < a.end && $0.end > a.at }
-      let maxCount =
-        simultaneous.map { x in simultaneous.filter { $0.at <= x.at && $0.end > x.at }.count }.max()
-        ?? 1
-      let gain = min(1, 0.72 / (peak * Double(max(1, maxCount))))
-      if isLinked(a), let i = q.clips.firstIndex(where: { $0.id == a.id }) {
-        q.clips[i].volume = gain
-      } else if let i = q.sounds.firstIndex(where: { $0.id == a.id }) {
-        q.sounds[i].volume = gain
-      }
-      changed = true
-    }
-    if changed { apply(q, index, jump: false) } else { error = "No audible tracks to balance." }
-  }
 }
 
 // Decode in small blocks so video containers and standalone audio share the same waveform path.

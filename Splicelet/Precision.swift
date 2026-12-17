@@ -15,25 +15,29 @@ extension Sound {
     set { automation = newValue.sorted { $0.x < $1.x } }
   }
   func level(_ x: Double) -> Double {
-    let list = keys
-    guard let first = list.first, let last = list.last else { return 1 }
-    if x <= first.x { return first.level }
-    for (a, b) in zip(list, list.dropFirst()) where x <= b.x {
-      return a.level + (b.level - a.level) * (x - a.x) / max(0.000001, b.x - a.x)
-    }
-    return last.level
+    keys.value(at: x, curve: keyCurve ?? .linear)
   }
   func gain(_ local: Double, _ total: Double) -> Double {
     let fi = min(total, fadeIn)
     let fo = min(total - fi, fadeOut)
-    let f = min(1, fi > 0 ? local / fi : 1, fo > 0 ? (total - local) / fo : 1)
-    return max(0, min(1, volume * level(start + local) * f))
+    let up = (incoming ?? .linear).shape(fi > 0 ? local / fi : 1)
+    let down = (outgoing ?? .linear).shape(fo > 0 ? (total - local) / fo : 1)
+    let attenuation = duck?.value(at: start + local, curve: .smooth) ?? 1
+    return max(0, min(1, volume * level(start + local) * min(up, down) * attenuation))
   }
   func envelope(_ m: AVMutableAudioMixInputParameters, _ t: CMTime, _ len: CMTime) {
     let total = len.seconds
     var points = [0.0, total, min(fadeIn, total), max(min(fadeIn, total), total - fadeOut)]
     points += keys.map { $0.x - start }.filter { $0 > 0 && $0 < total }
-    if !keys.isEmpty {
+    if let duck { points += duck.map { $0.x - start }.filter { $0 > 0 && $0 < total } }
+    // AVAudioMix accepts linear ramps. Subdivide curved segments at render time.
+    if duck != nil || (keyCurve ?? .linear) != .linear {
+      let edges = Set(points).sorted()
+      for (l, r) in zip(edges, edges.dropFirst()) {
+        for i in 1..<12 { points.append(l + (r - l) * Double(i) / 12) }
+      }
+    }
+    if !keys.isEmpty || incoming != nil || outgoing != nil {
       for i in 1..<16 {
         points.append(fadeIn * Double(i) / 16)
         points.append(total - fadeOut * Double(i) / 16)
@@ -146,32 +150,9 @@ extension Session {
     return q
   }
   func crossfade(_ a: Sound) {
-    guard !a.protected else {
-      error = "Unlock audio before crossfading."
-      return
+    do { apply(try transition(a, seconds: 0.5, curve: .linear), index, jump: false) } catch {
+      self.error = error.localizedDescription
     }
-    guard
-      let next = lanes.filter({ $0.id != a.id && $0.at > a.at && !$0.protected }).min(by: {
-        $0.at < $1.at
-      })
-    else {
-      error = "Place a second unlocked track after this one first."
-      return
-    }
-    var q = p
-    var x = a
-    var y = next
-    let overlap = min(0.5, x.duration / 2, y.duration / 2)
-    y.at = x.end - overlap
-    x.fadeOut = overlap
-    y.fadeIn = overlap
-    x.fadeIn = min(x.fadeIn, x.duration - overlap)
-    y.fadeOut = min(y.fadeOut, y.duration - overlap)
-    for b in [x, y] {
-      q.materialize(b)
-      if let i = q.sounds.firstIndex(where: { $0.id == b.id }) { q.sounds[i] = b }
-    }
-    apply(q, index, jump: false)
   }
   func analyze(_ a: Sound, mode: String) async {
     pause()
@@ -214,38 +195,6 @@ extension Session {
     }
     guard !intervals.isEmpty else {
       error = "No clear signal detected."
-      return
-    }
-    if mode == "Duck" {
-      var q = p
-      var changed = false
-      for var other in lanes
-      where other.id != a.id && other.locked != true && other.volumeLocked != true
-        && other.at < a.end && other.end > a.at
-      {
-        var pts = [GainPoint]()
-        for region in intervals where region.lowerBound < other.end && region.upperBound > other.at
-        {
-          let l = max(other.at, region.lowerBound) - other.at + other.start
-          let r = min(other.end, region.upperBound) - other.at + other.start
-          pts += [
-            GainPoint(x: l - 0.08, level: 1), GainPoint(x: l, level: 0.25),
-            GainPoint(x: r, level: 0.25), GainPoint(x: r + 0.12, level: 1),
-          ]
-        }
-        guard !pts.isEmpty else { continue }
-        other.keys = pts
-        q.materialize(other)
-        if let i = q.sounds.firstIndex(where: { $0.id == other.id }) {
-          q.sounds[i] = other
-          changed = true
-        }
-      }
-      if changed {
-        apply(q, index, jump: false)
-      } else {
-        error = "Add overlapping audio before ducking."
-      }
       return
     }
     guard !a.protected else {
