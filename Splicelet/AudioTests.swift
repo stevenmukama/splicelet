@@ -4,6 +4,8 @@
   extension Studio {
     @MainActor func audioTests(_ p: Project, _ log: (String) -> Void) async throws {
       var q = p
+      log("Testing Beat Studio")
+      try await beatTests(p)
       let url = p.folder.appendingPathComponent("pulse.caf")
       do {
         let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
@@ -103,7 +105,7 @@
         throw failure("FX duration or silence: \(fx.duration)")
       }
       log(
-        "PASS waveform editing, cache, precision trim, range cut, undo, paste, crossfade, duck, M4A, EQ, pitch, speed, reverse, gate and normalize"
+        "PASS Beat Studio, waveform editing, cache, precision trim, range cut, undo, paste, crossfade, duck, M4A, EQ, pitch, speed, reverse, gate and normalize"
       )
     }
   }

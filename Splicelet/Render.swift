@@ -4,6 +4,7 @@ import UIKit
 
 struct Segment {
   let clip: Clip, track: Int32, transform: CGAffineTransform, start: Double, fade: Double
+  var incoming: BeatTransition = .dissolve
   let text: CIImage?
   init(_ c: Clip, _ id: Int32, _ t: CGAffineTransform, _ s: Double, _ f: Double, _ size: CGSize) {
     clip = c
@@ -127,12 +128,25 @@ final class Renderer: NSObject, AVVideoCompositing, @unchecked Sendable {
           guard let src = request.sourceFrame(byTrackID: s.track) else { continue }
           let img = s.frame(src, bounds, now)
           if let old = result, s.fade > 0 {
-            result = old.applyingFilter(
-              "CIDissolveTransition",
-              parameters: [
-                kCIInputTargetImageKey: img,
-                kCIInputTimeKey: min(1, max(0, (now - s.start) / s.fade)),
-              ])
+            let progress = min(1, max(0, (now - s.start) / s.fade))
+            func blend(_ a: CIImage, _ b: CIImage, _ amount: Double) -> CIImage {
+              a.applyingFilter(
+                "CIDissolveTransition",
+                parameters: [kCIInputTargetImageKey: b, kCIInputTimeKey: amount])
+            }
+            switch s.incoming {
+            case .fade, .flash:
+              let color = CIImage(color: s.incoming == .flash ? .white : .black).cropped(to: bounds)
+              let amount = s.incoming == .flash ? 0.65 : 1
+              result = blend(blend(old, img, progress), color, amount * (1 - abs(progress * 2 - 1)))
+            case .zoom:
+              let k = 1 + 0.16 * sin(Double.pi * progress)
+              result = blend(old, img, progress).transformed(
+                by: CGAffineTransform(
+                  a: k, b: 0, c: 0, d: k, tx: bounds.midX * (1 - k), ty: bounds.midY * (1 - k))
+              ).cropped(to: bounds)
+            default: result = blend(old, img, progress)
+            }
           } else {
             result = img
           }
@@ -189,6 +203,7 @@ struct Edit {
       parts.append(
         Segment(
           c, dest.trackID, try await v.load(.preferredTransform), at.seconds, fade.seconds, size))
+      if i > 0 { parts[i].incoming = project.clips[i - 1].transition }
       if c.detached != true, let a = try await source.loadTracks(withMediaType: .audio).first,
         let original = project.original(i, range: try await a.load(.timeRange)),
         let layer = try await original.insert(project, into: asset, until: at + duration)

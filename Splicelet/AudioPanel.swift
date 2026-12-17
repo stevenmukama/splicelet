@@ -12,19 +12,23 @@ struct AudioPanel: View {
   var body: some View {
     VStack(spacing: 7) {
       HStack(spacing: 4) {
-        ForEach(Array(["Trim", "Volume", "Effects", "More"].enumerated()), id: \.offset) {
+        ForEach(Array(["Trim", "Volume", "Beats", "Effects", "More"].enumerated()), id: \.offset) {
           i, title in
           Button {
             tab = i
           } label: {
-            Text(title).font(.caption.bold()).frame(maxWidth: .infinity).frame(height: 31)
+            Text(title).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.8).frame(
+              maxWidth: .infinity
+            ).frame(height: 31)
               .foregroundStyle(tab == i ? .black : .white).background(
                 tab == i ? lime : .clear, in: Capsule())
           }
         }
       }
       if let a = s.active {
-        if a.locked == true {
+        if tab == 2 {
+          BeatPanel(s: s, a: a)
+        } else if a.locked == true {
           Spacer()
           Label(a.name, systemImage: "lock.fill")
           Button("Unlock track") {
@@ -39,7 +43,7 @@ struct AudioPanel: View {
               switch tab {
               case 0: trim(a)
               case 1: volume(a)
-              case 2: effects(a)
+              case 3: effects(a)
               default: more(a)
               }
             }.padding(.bottom, 6)
@@ -299,9 +303,7 @@ struct AudioPanel: View {
       }
     }
     HStack {
-      action(s.markers.isEmpty ? "Find beats" : "Clear beats", "metronome") {
-        if s.markers.isEmpty { Task { await s.analyze(a, mode: "Beats") } } else { s.markers = [] }
-      }
+      action("Beats", "metronome") { tab = 2 }
       action("Cut silence", "waveform") { Task { await s.analyze(a, mode: "Silence") } }
       action("Detach", "link") { s.detach(a) }.disabled(!s.isLinked(a))
     }

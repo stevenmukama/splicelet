@@ -21,6 +21,14 @@ Double-tap a clip to expand the editor and open **Volume**. On the selected wave
 
 Pinch to zoom, swipe with two fingers to navigate, or double-tap the ruler to fit the project. The layout menu beside zoom changes row height. Drag the up/down arrows in a selected clip header to reorder visible rows for the current editing session. Long-press a clip to choose its color, copy, solo or lock it. Colors and height are local display preferences.
 
+## Beat Studio
+
+Select a music waveform and open **Audio → Beats**. **Detect** analyzes the selected sound locally. Raise sensitivity to find quieter hits, then run Detect again. Gold ticks show strong and secondary attacks. BPM is an estimate, especially for vocals, syncopated rhythms or changing tempos. Tap **Mark** during playback to place your own beats. Open the sliders button to adjust markers in 10 ms steps, delete them or rebuild a fixed BPM grid anchored to a selected beat. Each draft remembers one reference track.
+
+With beat snapping enabled, drag the gold handle between video clips onto a beat to preview that cut. Audio edges and the video trim sliders can snap to beats too. To retime multiple clips, use **Sync**, pick a continuous range, then choose Fast (1 beat), Dynamic (2), Smooth (4), Cinematic (8) or Custom. Choose Cut, Dissolve, Zoom, Fade or Flash. Flash includes bright pulses.
+
+**Preview sync** uses a separate player. Applying sync changes playback speeds and replaces transitions inside the selection. It keeps the source ranges and overall duration. Linked clip audio follows clip speed, except when that sound supplies the beat map, in which case it becomes an independent track. Review caption timing against the new cuts. Cancel leaves the draft untouched. Apply adds one step to the editor’s undo history.
+
 ## Run in Xcode
 
 Open `Splicelet.xcodeproj` in Xcode 26 or later. Choose the Splicelet scheme and an iPhone simulator, then press Run. Tap **Try demo** to explore the editor.

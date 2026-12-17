@@ -190,7 +190,7 @@ import SwiftUI
     left.audioOut = nil
     right.audioIn = nil
     left.end = at
-    left.dissolve = false
+    left.transition = .cut
     right.start = at
     right.id = UUID()
     let ratio = (at - clip.start) / (clip.end - clip.start)
@@ -218,7 +218,8 @@ import SwiftUI
   var loopRange: ClosedRange<Double>?
   var clipboard: Sound?
   var soloID: UUID?
-  var markers = [Double]()
+  var snapBeats = true
+  var beatGuide: Double?
   var snapping = true
   var showCaptions = false
   var audioNotice = ""

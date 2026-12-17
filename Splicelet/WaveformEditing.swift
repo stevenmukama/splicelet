@@ -91,12 +91,14 @@ struct WavePlot: View {
   let start: Double
   let unit: Double
   let editing: Bool
+  let showEnergy: Bool
   var body: some View {
     Canvas { ctx, size in
       let h = size.height
       var curve = Path()
       var bars = Path()
       var hot = Path()
+      var accents = Path()
       var quiet = Path()
       for dx in stride(from: 0.0, through: size.width, by: 2.5) {
         let t = start + dx / unit
@@ -112,6 +114,8 @@ struct WavePlot: View {
         let rect = CGRect(x: dx, y: (h - height) / 2, width: 1.7, height: height)
         if peak >= 0.98 {
           hot.addRect(rect)
+        } else if showEnergy && peak > 0.38 {
+          accents.addRect(rect)
         } else if peak < 0.003 {
           quiet.addRect(rect)
         } else {
@@ -119,6 +123,7 @@ struct WavePlot: View {
         }
       }
       ctx.fill(bars, with: .color(tint.opacity(editing ? 0.52 : 0.91)))
+      ctx.fill(accents, with: .color(beatGold))
       ctx.fill(hot, with: .color(.red))
       ctx.fill(quiet, with: .color(tint.opacity(0.32)))
       if editing || !sound.keys.isEmpty || sound.fadeIn + sound.fadeOut > 0 {
