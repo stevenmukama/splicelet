@@ -120,6 +120,8 @@ extension Session {
     b.id = UUID()
     b.sourceID = nil
     b.locked = false
+    soloID = nil
+    position = audioInsertionTime
     b.at = position
     b.name += " copy"
     var q = p

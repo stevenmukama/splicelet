@@ -1,5 +1,4 @@
 import AVFoundation
-import PhotosUI
 import SwiftUI
 
 struct Tone: Equatable {
@@ -20,6 +19,7 @@ enum AudioFiles {
     if let range { session.timeRange = range }
     await session.export()
     guard session.status == .completed else {
+      try? files.removeItem(at: url)
       throw session.error ?? failure("Could not export audio.")
     }
     return url
@@ -162,24 +162,6 @@ extension Session {
     do {
       let b = try await AudioFiles.process(a, folder: p.folder, tone: tone)
       commit(b)
-    } catch { self.error = error.localizedDescription }
-  }
-  func extract(_ item: PhotosPickerItem) async {
-    pause()
-    busy = "Extracting audio…"
-    defer { busy = "" }
-    do {
-      guard let movie = try await item.loadTransferable(type: Movie.self) else {
-        throw failure("Cannot open video.")
-      }
-      defer { try? files.removeItem(at: movie.url) }
-      let audio = try await AudioFiles.m4a(AVURLAsset(url: movie.url))
-      defer { try? files.removeItem(at: audio) }
-      try await addSounds([audio])
-      if let i = p.sounds.indices.last {
-        p.sounds[i].name = "Extracted audio"
-        try p.save()
-      }
     } catch { self.error = error.localizedDescription }
   }
 }
