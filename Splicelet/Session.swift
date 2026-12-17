@@ -17,7 +17,25 @@ import SwiftUI
   var rebuild: Task<Void, Never>?
   init(_ p: Project) { self.p = p }
   var clip: Clip { p.clips[index] }
+  var previewStop: Double?
+  func previewBoundary(_ sound: Sound, left: Bool) {
+    if previewStop != nil {
+      pause()
+      return
+    }
+    guard ready else { return }
+    pause()
+    let end = min(sound.end, p.duration)
+    let start = left ? sound.at : max(sound.at, end - 0.85)
+    guard end > start else { return }
+    seek(start)
+    followPlayhead()
+    previewStop = min(end, start + 0.85)
+    player.play()
+    playing = true
+  }
   func pause() {
+    previewStop = nil
     loopRange = nil
     player.pause()
     playing = false
@@ -80,6 +98,12 @@ import SwiftUI
     if t.isFinite {
       position = max(0, t)
       followPlayhead()
+    }
+    if let stop = previewStop, position >= stop - 0.015 {
+      pause()
+      seek(stop)
+      followPlayhead()
+      return
     }
     if let range = loopRange, position >= range.upperBound - 0.015 {
       seek(range.lowerBound)

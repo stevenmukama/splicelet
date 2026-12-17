@@ -117,6 +117,14 @@ struct AudioPanel: View {
         Text("In  " + precise(a.at))
       }.foregroundStyle(side == 0 ? lime : .white)
       Spacer()
+      Button {
+        s.selectedSound = a.id
+        s.previewBoundary(a, left: side == 0)
+      } label: {
+        Image(systemName: s.previewStop == nil ? "ear" : "stop.fill")
+          .foregroundStyle(lime).frame(width: 30, height: 24).background(
+            lime.opacity(0.1), in: Capsule())
+      }.disabled(!s.ready).accessibilityLabel(side == 0 ? "Preview in point" : "Preview out point")
       if let mark {
         Button("Clear " + precise(mark)) { self.mark = nil }.foregroundStyle(.orange)
       } else {
@@ -142,6 +150,8 @@ struct AudioPanel: View {
         }
       }
     }
+    Text("Tap In or Out, then the ear to hear that edge. Double-tap a clip for volume editing.")
+      .font(.caption).foregroundStyle(.secondary)
     row("Position", a, \.at, max(0, s.p.duration - 0.04)).padding(.top, 14)
     row("Slip", a, \.start, a.length - a.duration)
     Text("Swipe the ruler to scrub. Mark in, move the playhead, then cut the range to leave a gap.")
@@ -202,6 +212,10 @@ struct AudioPanel: View {
         s.commit(b)
       }
     }.font(.caption.bold())
+    Text(
+      "Tap the wave to add a point. Drag a point to shape the mix, the line for volume or the arrows for fades."
+    )
+    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     slider(
       "Key level",
       Binding(

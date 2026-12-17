@@ -25,96 +25,143 @@ func audioRows(_ sounds: [Sound], from lower: Double, to upper: Double) -> [[Sou
 }
 
 struct Lane: View {
-  let s: Session, a: Sound, w: Double, tint: Color, origin: Double, span: Double
-  @State var samples = [Float]()
-  @State var draft: Sound?
-  @State var edge = 0
-  @State var moving = false
+  let s: Session, a: Sound, w: Double, origin: Double, span: Double
+  let height: Double
+  let selected: Bool
+  @Binding var panelIndex: Int
+  @Binding var expanded: Bool
+  @Binding var hud: String
+  @Binding var loupe: [Float]
+  let reorder: (Int) -> Void
+  let scroll: (Double) -> Double
+  @AppStorage var category: String
+  @State private var samples = [Float]()
+  @State private var draft: Sound?
+  @State private var snapped = false
+  @State private var handle = 0
+  @State private var vertical = 0.0
+  @State private var scrolled = 0.0
+  @State private var edgeTask: Task<Void, Never>?
+  @State private var direction = 0
+  @State private var displacement = 0.0
+  @State private var isDragging = false
+  @GestureState private var touching = false
+  var role: AudioRole { AudioRole(rawValue: category) ?? a.defaultRole }
+  var tint: Color { role.tint }
+  var editing: Bool { selected && panelIndex == 1 && a.locked != true }
   var body: some View {
     let c = draft ?? a
-    let scale = w / span
-    let selected = s.active?.id == a.id
+    let scale = max(1, w) / span
     let x = (c.at - origin) * scale
     let end = (c.end - origin) * scale
     let left = max(0, x)
-    let right = min(w, end)
-    let visible = max(0, right - left)
+    let visible = max(isDragging ? 1 : 0, min(w, end) - left)
+    let local = (left - x) / scale
     ZStack(alignment: .leading) {
       Color.clear.allowsHitTesting(false)
       if visible > 0 {
-        ZStack(alignment: .topLeading) {
-          RoundedRectangle(cornerRadius: 9).fill(tint.opacity(selected ? 0.26 : 0.13))
-          Canvas { ctx, size in
-            guard !samples.isEmpty else { return }
-            let count = Double(samples.count)
-            var curve = Path()
-            for dx in stride(from: 0.0, to: visible, by: 2.5) {
-              let local = (dx + left - x) / scale
-              let k = max(0, min(samples.count - 1, Int((c.start + local) / c.length * count)))
-              let next = max(
-                k + 1, min(samples.count, Int((c.start + local + 2.5 / scale) / c.length * count)))
-              let v = Double(samples[k..<next].max() ?? 0)
-              let gain = c.gain(local, c.duration)
-              let h = max(1.4, v * 34 * sqrt(gain))
-              ctx.fill(
-                Path(
-                  roundedRect: CGRect(x: dx, y: 36 - h / 2, width: 1.7, height: h),
-                  cornerRadius: 0.8), with: .color(tint))
-              let pt = CGPoint(x: dx, y: 52 - 33 * gain)
-              if dx == 0 { curve.move(to: pt) } else { curve.addLine(to: pt) }
-            }
-            if !c.keys.isEmpty || c.fadeIn > 0 || c.fadeOut > 0 {
-              ctx.stroke(curve, with: .color(.white.opacity(0.8)), lineWidth: 1.3)
-              for key in c.keys {
-                let local = key.x - c.start
-                guard local >= 0, local <= c.duration else { continue }
-                let pt = CGPoint(
-                  x: x - left + local * scale, y: 52 - 33 * c.gain(local, c.duration))
-                ctx.fill(
-                  Path(ellipseIn: CGRect(x: pt.x - 4, y: pt.y - 4, width: 8, height: 8)),
-                  with: .color(.white))
-              }
-            }
-          }.allowsHitTesting(false)
+        VStack(spacing: 0) {
           HStack(spacing: 4) {
             Image(
               systemName: c.locked == true
-                ? "lock.fill" : c.muted ? "speaker.slash.fill" : s.isLinked(a) ? "link" : "waveform"
-            )
-            Text(moving ? precise(edge < 0 ? c.at : edge > 0 ? c.end : c.at) : c.name).lineLimit(1)
+                ? "lock.fill" : c.muted ? "speaker.slash.fill" : role.icon)
+            Text(c.name).lineLimit(1)
             Spacer(minLength: 0)
-            if visible > 152 { Text(String(format: "%.2fs", c.duration)).monospacedDigit() }
-          }.font(.system(size: 11, weight: .semibold)).foregroundStyle(tint).padding(
-            .horizontal, selected ? 18 : 7
-          ).padding(.top, 4)
-        }.frame(width: visible, height: 58).clipped()
-          .opacity(c.muted || (s.soloID != nil && s.soloID != c.id) ? 0.45 : 1)
-          .contentShape(Rectangle()).onTapGesture { loc in choose(origin + (left + loc.x) / scale) }
-          .gesture(drag(0, scale), including: c.locked == true ? .none : .all)
-          .overlay {
-            RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? tint : .clear, lineWidth: 1.5)
-              .allowsHitTesting(false)
-          }
-          .overlay(alignment: .leading) {
-            if selected && c.locked != true && x >= -0.5 && visible > 54 { grip(-1, scale) }
-          }
-          .overlay(alignment: .trailing) {
-            if selected && c.locked != true && end <= w + 0.5 && visible > 54 { grip(1, scale) }
-          }
-          .contextMenu {
-            Button("Copy") { s.clipboard = a }
-            Button(s.soloID == a.id ? "End solo" : "Solo") { s.solo(a) }
-            Button(a.locked == true ? "Unlock" : "Lock") {
-              var b = a
-              b.locked = a.locked != true
-              s.update(b)
+            if visible > 162 { Text(String(format: "%.2fs", c.duration)).monospacedDigit() }
+            if selected && visible > 110 && c.locked != true {
+              Image(systemName: "arrow.up.arrow.down").frame(width: 24, height: 21)
+                .overlay {
+                  WavePan(
+                    verticalOnly: true,
+                    changed: { _, d in
+                      s.pause()
+                      vertical = d.height
+                      hud = "Move row  " + (vertical < 0 ? "↑" : "↓")
+                    },
+                    finish: { done in
+                      let offset = Int((vertical / (height + 4)).rounded())
+                      vertical = 0
+                      hud = ""
+                      if done && offset != 0 { reorder(offset) }
+                    })
+                }.accessibilityLabel("Drag to reorder row")
             }
-            if a.locked != true { Button("Delete audio", role: .destructive) { s.deleteSound(a) } }
+          }.font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+            .padding(.horizontal, selected && !editing ? 19 : 7).frame(height: 21)
+          WavePlot(
+            sound: c, samples: samples, tint: tint, start: local, unit: scale, editing: editing
+          )
+          .overlay {
+            if editing {
+              EnvelopeSurface(s: s, a: a, start: local, unit: scale, draft: $draft, readout: $hud)
+            }
           }
-          .offset(x: left)
+        }
+        .frame(width: visible, height: height)
+        .background(
+          LinearGradient(
+            colors: [tint.opacity(selected ? 0.29 : 0.17), tint.opacity(0.09)], startPoint: .top,
+            endPoint: .bottom)
+        )
+        .clipShape(.rect(cornerRadius: 9))
+        .opacity(c.muted || (s.soloID != nil && s.soloID != c.id) ? 0.42 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { loc in
+          choose(origin + (left + loc.x) / scale)
+          expanded = true
+          panelIndex = 1
+        }
+        .onTapGesture { loc in
+          if !editing || loc.y < 21 { choose(origin + (left + loc.x) / scale) }
+        }
+        .gesture(drag(0, scale), including: c.locked == true || editing ? .subviews : .all)
+        .overlay {
+          RoundedRectangle(cornerRadius: 9).strokeBorder(
+            selected ? tint : tint.opacity(0.22), lineWidth: selected ? 1.6 : 0.7
+          ).allowsHitTesting(false)
+        }
+        .overlay(alignment: .leading) {
+          if selected && !editing && c.locked != true
+            && ((x >= -0.5 && visible > 54) || (isDragging && handle == -1))
+          {
+            grip(-1, scale)
+          }
+        }
+        .overlay(alignment: .trailing) {
+          if selected && !editing && c.locked != true
+            && ((end <= w + 0.5 && visible > 54) || (isDragging && handle == 1))
+          {
+            grip(1, scale)
+          }
+        }
+        .contextMenu {
+          Menu("Track color", systemImage: "paintpalette") {
+            ForEach(AudioRole.allCases, id: \.self) { item in
+              Button(item.rawValue, systemImage: item.icon) { category = item.rawValue }
+            }
+          }
+          Button("Copy", systemImage: "doc.on.doc") { s.clipboard = a }
+          Button(s.soloID == a.id ? "End solo" : "Solo", systemImage: "headphones") { s.solo(a) }
+          Button(a.locked == true ? "Unlock" : "Lock", systemImage: "lock") {
+            var b = a
+            b.locked = a.locked != true
+            s.update(b)
+          }
+          if a.locked != true {
+            Button("Delete audio", systemImage: "trash", role: .destructive) { s.deleteSound(a) }
+          }
+        }
+        .offset(x: left, y: max(-10, min(10, vertical)))
       }
-    }.frame(width: w, height: 58).clipped()
-      .task(id: a.file) { samples = await peaks(s.p.folder.appendingPathComponent(a.file)) }
+    }.frame(width: w, height: height).clipped()
+      .task(id: a.file) {
+        let data = await WaveBank.shared.values(s.p.folder.appendingPathComponent(a.file))
+        if !Task.isCancelled { samples = data }
+      }
+      .onChange(of: touching) {
+        if !touching && isDragging { stopDrag() }
+      }
+      .onDisappear { stopDrag() }
   }
   func choose(_ t: Double) {
     s.pause()
@@ -123,41 +170,90 @@ struct Lane: View {
     s.followPlayhead()
   }
   func grip(_ side: Int, _ scale: Double) -> some View {
-    RoundedRectangle(cornerRadius: 5).fill(tint).frame(width: 13, height: 48).overlay {
-      Capsule().fill(.black.opacity(0.65)).frame(width: 2.5, height: 19)
-    }.frame(width: 27, height: 58, alignment: side < 0 ? .leading : .trailing).contentShape(
-      Rectangle()
-    ).highPriorityGesture(drag(side, scale))
+    RoundedRectangle(cornerRadius: 6).fill(tint).frame(width: 16, height: height - 6)
+      .overlay { Capsule().fill(ink.opacity(0.75)).frame(width: 2.5, height: 18) }
+      .frame(width: 32, height: height, alignment: side < 0 ? .leading : .trailing).contentShape(
+        Rectangle()
+      )
+      .highPriorityGesture(drag(side, scale))
+  }
+  func updateDrag(_ side: Int, _ scale: Double) {
+    let d = displacement / scale + scrolled
+    let raw = (side == 1 ? a.end : a.at) + d
+    let t = s.snapTime(raw, for: a, tolerance: 7 / scale)
+    var b = a
+    var hit = abs(t - raw) > 0.00001
+    if side == 0 {
+      let r = s.snapTime(raw + a.duration, for: a, tolerance: 7 / scale) - a.duration
+      b.at = max(0, min(s.p.duration - 0.04, hit ? t : r))
+      hit = hit || abs(r - raw) > 0.00001
+    } else {
+      b = a.trimmed(side < 0, to: t, limit: s.p.duration)
+      let center = b.start + (side < 0 ? 0 : b.duration)
+      let factor = Double(samples.count) / max(0.001, b.length)
+      loupe = (-26...26).map { i in
+        let k = Int((center + Double(i) * min(0.008, 0.35 / scale)) * factor)
+        return samples.indices.contains(k) ? samples[k] : 0
+      }
+    }
+    if hit && !snapped { UISelectionFeedbackGenerator().selectionChanged() }
+    snapped = hit
+    draft = b
+    hud = (hit ? "Snap  " : "") + precise(side == 1 ? b.end : b.at) + "  •  " + precise(b.duration)
+  }
+  func stopDrag() {
+    edgeTask?.cancel()
+    edgeTask = nil
+    direction = 0
+    scrolled = 0
+    snapped = false
+    if isDragging || vertical != 0 {
+      hud = ""
+      loupe = []
+    }
+    isDragging = false
+    draft = nil
   }
   func drag(_ side: Int, _ scale: Double) -> some Gesture {
-    DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { v in
-      guard abs(v.translation.width) > abs(v.translation.height) || moving else { return }
-      s.pause()
-      s.selectedSound = a.id
-      edge = side
-      moving = true
-      let d = v.translation.width / scale
-      let raw = (side == 1 ? a.end : a.at) + d
-      let t = s.snapTime(raw, for: a, tolerance: 6 / scale)
-      var b = a
-      if side == 0 {
-        let r = s.snapTime(raw + a.duration, for: a, tolerance: 6 / scale) - a.duration
-        b.at = max(0, min(s.p.duration - 0.04, abs(t - raw) > 0.00001 ? t : r))
-      } else {
-        b = a.trimmed(side < 0, to: t, limit: s.p.duration)
-      }
-      draft = b
-    }.onEnded { _ in
-      if let draft {
-        s.commit(draft)
-        if side != 0 {
-          s.seek(side < 0 ? draft.at : draft.end)
-          s.followPlayhead()
+    DragGesture(minimumDistance: 4, coordinateSpace: .named("waveTracks"))
+      .updating($touching) { _, value, _ in value = true }
+      .onChanged { v in
+        guard abs(v.translation.width) > abs(v.translation.height) || isDragging else { return }
+        if !isDragging {
+          s.pause()
+          s.selectedSound = a.id
+          handle = side
+          isDragging = true
         }
+        displacement = v.translation.width
+        updateDrag(side, scale)
+        let sign = v.location.x < 19 ? -1 : v.location.x > w - 19 ? 1 : 0
+        if direction != sign {
+          direction = sign
+          edgeTask?.cancel()
+          if sign != 0 {
+            edgeTask = Task {
+              try? await Task.sleep(for: .milliseconds(280))
+              while !Task.isCancelled && isDragging {
+                let delta = scroll(Double(sign) * span * 0.012)
+                if delta == 0 { break }
+                scrolled += delta
+                updateDrag(side, scale)
+                try? await Task.sleep(for: .milliseconds(33))
+              }
+            }
+          }
+        }
+      }.onEnded { _ in
+        if let draft, isDragging, draft != a {
+          s.commit(draft)
+          if side != 0 {
+            s.seek(side < 0 ? draft.at : draft.end)
+            s.followPlayhead()
+          }
+        }
+        stopDrag()
       }
-      draft = nil
-      moving = false
-    }
   }
 }
 struct Mixer: View {
@@ -172,6 +268,52 @@ struct Mixer: View {
   @State var mark: Double?
   @State var audioURL: URL?
   @State var countdown = 0
+  @State private var hud = ""
+  @State private var loupe = [Float]()
+  @State private var fit = false
+  @State private var rowOrder = [UUID]()
+  @State private var frozen: [[Sound]]?
+  @AppStorage("audio.rowHeight") private var size = 1
+  private var rowHeight: Double {
+    panelIndex == 1 ? max(92, Double(44 + size * 18)) : Double(44 + size * 18)
+  }
+  private func orderedRows(_ sounds: [Sound], _ origin: Double, _ span: Double) -> [[Sound]] {
+    if let frozen { return frozen }
+    if rowOrder.isEmpty { return audioRows(sounds, from: origin, to: origin + span) }
+    let preferred = rowOrder.compactMap { id in sounds.first { $0.id == id } }
+    return audioRows(
+      preferred + sounds.filter { !rowOrder.contains($0.id) }, from: origin, to: origin + span)
+  }
+  private func trackRow(
+    _ row: [Sound], _ i: Int, _ rows: [[Sound]], _ width: Double, _ origin: Double, _ span: Double,
+    _ active: UUID?
+  ) -> some View {
+    ZStack(alignment: .leading) {
+      RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.035))
+      ForEach(row) { a in
+        Lane(
+          s: s, a: a, w: width, origin: origin, span: span, height: rowHeight,
+          selected: active == a.id,
+          panelIndex: $panelIndex, expanded: $expanded, hud: $hud, loupe: $loupe,
+          reorder: { offset in
+            var ordered = rows
+            let target = min(rows.count - 1, max(0, i + offset))
+            ordered.insert(ordered.remove(at: i), at: target)
+            rowOrder = ordered.flatMap { $0.map(\.id) }
+            UISelectionFeedbackGenerator().selectionChanged()
+          },
+          scroll: { delta in
+            guard !fit && scale > 1 else { return 0 }
+            if frozen == nil { frozen = rows }
+            let old = s.position
+            s.seek(old + delta)
+            return s.position - old
+          }, category: AppStorage(wrappedValue: "", "audio.role." + a.id.uuidString)
+        )
+        .zIndex(active == a.id ? 1 : 0)
+      }
+    }.frame(width: width, height: rowHeight)
+  }
   var body: some View {
     VStack(spacing: 8) {
       HStack(spacing: 14) {
@@ -245,19 +387,55 @@ struct Mixer: View {
         Spacer()
         Text(precise(s.p.duration)).foregroundStyle(.secondary)
       }.font(.system(size: 13, weight: .semibold, design: .monospaced)).tint(.white)
-      tracks.frame(height: expanded ? nil : 205)
+      tracks.frame(height: expanded ? nil : (panelIndex == 1 ? 226 : 205))
+        .overlay(alignment: .top) {
+          if !hud.isEmpty {
+            HStack(spacing: 8) {
+              if !loupe.isEmpty {
+                Canvas { ctx, sz in
+                  for (i, v) in loupe.enumerated() {
+                    let h = max(1, sqrt(Double(v)) * 26)
+                    ctx.fill(
+                      Path(CGRect(x: Double(i) * 2, y: (28 - h) / 2, width: 1.5, height: h)),
+                      with: .color(.white))
+                  }
+                }.frame(width: 106, height: 28).overlay { Rectangle().fill(lime).frame(width: 2) }
+              }
+              Text(hud).font(.caption.bold().monospacedDigit()).foregroundStyle(lime)
+            }.padding(.horizontal, 12).padding(.vertical, 6).background(ink, in: Capsule())
+              .overlay { Capsule().stroke(lime.opacity(0.4)) }.allowsHitTesting(false)
+          }
+        }
+        .onChange(of: hud) { if hud.isEmpty { frozen = nil } }
       HStack(spacing: 12) {
         Button {
+          fit = false
           scale = max(1, scale / 2)
         } label: {
           Image(systemName: "minus.magnifyingglass")
         }
         Text(String(format: "%.1f×", scale)).font(.caption.monospacedDigit()).frame(minWidth: 30)
         Button {
+          fit = false
           scale = min(256, scale * 2)
         } label: {
           Image(systemName: "plus.magnifyingglass")
         }
+        Menu {
+          Picker("Track height", selection: $size) {
+            Text("Compact").tag(0)
+            Text("Standard").tag(1)
+            Text("Tall").tag(2)
+          }
+          Button("Fit project", systemImage: "arrow.left.and.right") {
+            scale = 1
+            fit = true
+          }
+          Button("Reset row order", systemImage: "arrow.counterclockwise") { rowOrder = [] }
+        } label: {
+          Image(systemName: "rectangle.expand.vertical").frame(width: 26, height: 26)
+        }
+        .accessibilityLabel("Timeline layout")
         Spacer()
         if let a = s.active {
           Button {
@@ -282,7 +460,11 @@ struct Mixer: View {
         mark = nil
       }
     }
-    .onChange(of: panelIndex) { mark = nil }
+    .onChange(of: panelIndex) {
+      mark = nil
+      hud = ""
+      loupe = []
+    }
     .overlay {
       if countdown > 0 {
         ZStack {
@@ -325,10 +507,12 @@ struct Mixer: View {
     GeometryReader { g in
       let w = g.size.width
       let span = max(0.08, s.p.duration / scale)
-      let origin = s.position - span / 2
-      let unit = w / span
+      let origin = fit ? 0 : s.position - span / 2
+      let unit = max(1, w) / span
       let sounds = s.lanes
-      let rows = audioRows(sounds, from: origin, to: origin + span)
+      let rows = orderedRows(sounds, origin, span)
+      let active = s.active?.id
+      let cursor = (s.position - origin) * unit
       VStack(spacing: 5) {
         Canvas { ctx, size in
           let dt = pow(10, floor(log10(span / 4)))
@@ -383,16 +567,7 @@ struct Mixer: View {
           ScrollView {
             LazyVStack(spacing: 4) {
               ForEach(rows.indices, id: \.self) { i in
-                ZStack(alignment: .leading) {
-                  RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.035))
-                  ForEach(rows[i]) { a in
-                    Lane(
-                      s: s, a: a, w: w, tint: [lilac, lime, .cyan, .orange, .pink][i % 5],
-                      origin: origin, span: span
-                    )
-                    .zIndex(s.selectedSound == a.id ? 1 : 0)
-                  }
-                }.frame(width: w, height: 58)
+                trackRow(rows[i], i, rows, w, origin, span, active)
               }
             }
           }
@@ -400,7 +575,7 @@ struct Mixer: View {
       }.overlay(alignment: .leading) {
         if let mark {
           let l = max(0, min(w, (mark - origin) * unit))
-          let r = w / 2
+          let r = cursor
           Rectangle().fill(.orange.opacity(0.13)).frame(width: abs(l - r)).offset(x: min(l, r))
             .allowsHitTesting(false)
           Rectangle().fill(.orange).frame(width: 2).offset(x: l).allowsHitTesting(false)
@@ -409,7 +584,7 @@ struct Mixer: View {
         VStack(spacing: 0) {
           RoundedRectangle(cornerRadius: 2).fill(lime).frame(width: 10, height: 8)
           Rectangle().fill(lime).frame(width: 1.5)
-        }.allowsHitTesting(false)
+        }.offset(x: cursor - w / 2).allowsHitTesting(false)
       }
       .background(Color.white.opacity(0.018), in: .rect(cornerRadius: 10))
       .overlay(alignment: .top) {
@@ -422,15 +597,31 @@ struct Mixer: View {
             s.seek((base ?? s.position) - v.translation.width / unit)
             s.followPlayhead()
           }.onEnded { _ in base = nil }
-        ).onTapGesture { loc in
+        ).onTapGesture(count: 2) {
+          scale = 1
+          fit = true
+        }.onTapGesture { loc in
           s.pause()
           s.seek(origin + loc.x / unit)
           s.followPlayhead()
         }
       }
+      .coordinateSpace(name: "waveTracks")
+      .background(
+        TwoFingerScroll { dx in
+          guard hud.isEmpty else { return }
+          s.pause()
+          s.seek(s.position - dx / unit)
+          s.followPlayhead()
+        }
+      )
       .simultaneousGesture(
         MagnifyGesture().onChanged { v in
-          if pinch == nil { pinch = scale }
+          if !hud.isEmpty { return }
+          if pinch == nil {
+            pinch = scale
+            fit = false
+          }
           scale = min(256, max(1, (pinch ?? 1) * v.magnification))
         }.onEnded { _ in pinch = nil })
     }
