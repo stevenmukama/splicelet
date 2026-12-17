@@ -31,7 +31,7 @@ With beat snapping enabled, drag the gold handle between video clips onto a beat
 
 ## Arrange audio
 
-Open **Audio**, tap the checklist beside **Snap**, then tap waveforms to select them. You can also long-press a waveform and choose **Select**. Drag a selection or group together. The toolbar offers copy, paste at the playhead, duplicate, group, mute and delete.
+Open **Audio**, tap **Arrange** beside the snap icon, then tap waveforms to select them. You can also long-press a waveform and choose **Select**. Drag a selection or group together. The toolbar offers copy, paste at the playhead, duplicate, group, mute and delete.
 
 Tap **Arrange** for more controls.
 

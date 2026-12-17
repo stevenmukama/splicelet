@@ -386,8 +386,9 @@ struct Mixer: View {
         Button {
           s.snapping.toggle()
         } label: {
-          Label("Snap", systemImage: "scope").font(.caption.bold()).foregroundStyle(
-            s.snapping ? lime : .gray)
+          Image(systemName: "scope").font(.body.bold()).frame(width: 30, height: 32)
+            .foregroundStyle(
+              s.snapping ? lime : .gray)
         }.accessibilityLabel("Snap to edits")
         Button {
           withAnimation { expanded.toggle() }
@@ -419,8 +420,10 @@ struct Mixer: View {
             Task { await shareMix() }
           }
         } label: {
-          Label("Audio", systemImage: "plus").font(.subheadline.bold()).padding(.horizontal, 12)
-            .frame(height: 32).background(lime, in: Capsule()).foregroundStyle(.black)
+          Label("Audio", systemImage: "plus").font(.subheadline.bold()).fixedSize().padding(
+            .horizontal, 10
+          )
+          .frame(height: 32).background(lime, in: Capsule()).foregroundStyle(.black)
         }
       }.tint(.white)
       HStack(spacing: 12) {
