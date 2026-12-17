@@ -136,7 +136,6 @@ extension Session {
       draft.updated = Date()
       try draft.save()
       soloID = nil
-      position = at
       selectedSound = last.id
       apply(draft, index, jump: false, alreadySaved: true)
       followPlayhead()

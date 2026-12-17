@@ -8,6 +8,22 @@ func peaks(_ url: URL) async -> [Float] {
   return values.map { sqrt($0 / scale) }
 }
 
+// Keep project order so appending a sound never moves an existing clip.
+// Rows are only a projection of the viewport, never part of the saved edit.
+func audioRows(_ sounds: [Sound], from lower: Double, to upper: Double) -> [[Sound]] {
+  var rows = [[Sound]]()
+  for sound in sounds where sound.end > lower && sound.at < upper {
+    if let i = rows.firstIndex(where: { row in
+      row.allSatisfy { $0.end <= sound.at + 1e-9 || sound.end <= $0.at + 1e-9 }
+    }) {
+      rows[i].append(sound)
+    } else {
+      rows.append([sound])
+    }
+  }
+  return rows
+}
+
 struct Lane: View {
   let s: Session, a: Sound, w: Double, tint: Color, origin: Double, span: Double
   @State var samples = [Float]()
@@ -24,8 +40,7 @@ struct Lane: View {
     let right = min(w, end)
     let visible = max(0, right - left)
     ZStack(alignment: .leading) {
-      RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.035)).contentShape(Rectangle())
-        .onTapGesture { choose(a.at) }
+      Color.clear.allowsHitTesting(false)
       if visible > 0 {
         ZStack(alignment: .topLeading) {
           RoundedRectangle(cornerRadius: 9).fill(tint.opacity(selected ? 0.26 : 0.13))
@@ -86,19 +101,20 @@ struct Lane: View {
           .overlay(alignment: .trailing) {
             if selected && c.locked != true && end <= w + 0.5 && visible > 54 { grip(1, scale) }
           }
+          .contextMenu {
+            Button("Copy") { s.clipboard = a }
+            Button(s.soloID == a.id ? "End solo" : "Solo") { s.solo(a) }
+            Button(a.locked == true ? "Unlock" : "Lock") {
+              var b = a
+              b.locked = a.locked != true
+              s.update(b)
+            }
+            if a.locked != true { Button("Delete audio", role: .destructive) { s.deleteSound(a) } }
+          }
           .offset(x: left)
       }
     }.frame(width: w, height: 58).clipped()
-      .contextMenu {
-        Button("Copy") { s.clipboard = a }
-        Button(s.soloID == a.id ? "End solo" : "Solo") { s.solo(a) }
-        Button(a.locked == true ? "Unlock" : "Lock") {
-          var b = a
-          b.locked = a.locked != true
-          s.update(b)
-        }
-        if a.locked != true { Button("Delete audio", role: .destructive) { s.deleteSound(a) } }
-      }.task(id: a.file) { samples = await peaks(s.p.folder.appendingPathComponent(a.file)) }
+      .task(id: a.file) { samples = await peaks(s.p.folder.appendingPathComponent(a.file)) }
   }
   func choose(_ t: Double) {
     s.pause()
@@ -311,6 +327,8 @@ struct Mixer: View {
       let span = max(0.08, s.p.duration / scale)
       let origin = s.position - span / 2
       let unit = w / span
+      let sounds = s.lanes
+      let rows = audioRows(sounds, from: origin, to: origin + span)
       VStack(spacing: 5) {
         Canvas { ctx, size in
           let dt = pow(10, floor(log10(span / 4)))
@@ -357,25 +375,25 @@ struct Mixer: View {
               s.followPlayhead()
             }
           }
-        if s.lanes.isEmpty {
+        if sounds.isEmpty {
           Text("Tap + Audio to add a recording, music or video sound.").foregroundStyle(.secondary)
             .font(.subheadline).multilineTextAlignment(.center).frame(
               maxWidth: .infinity, maxHeight: .infinity)
         } else {
-          ScrollViewReader { reader in
-            ScrollView {
-              LazyVStack(spacing: 5) {
-                ForEach(Array(s.lanes.enumerated()), id: \.element.id) { i, a in
-                  Lane(
-                    s: s, a: a, w: w, tint: [lilac, lime, .cyan, .orange, .pink][i % 5],
-                    origin: origin, span: span
-                  ).id(a.id)
-                }
+          ScrollView {
+            LazyVStack(spacing: 4) {
+              ForEach(rows.indices, id: \.self) { i in
+                ZStack(alignment: .leading) {
+                  RoundedRectangle(cornerRadius: 9).fill(.white.opacity(0.035))
+                  ForEach(rows[i]) { a in
+                    Lane(
+                      s: s, a: a, w: w, tint: [lilac, lime, .cyan, .orange, .pink][i % 5],
+                      origin: origin, span: span
+                    )
+                    .zIndex(s.selectedSound == a.id ? 1 : 0)
+                  }
+                }.frame(width: w, height: 58)
               }
-            }.task(id: s.selectedSound) {
-              guard let id = s.selectedSound else { return }
-              await Task.yield()
-              if !Task.isCancelled { reader.scrollTo(id, anchor: .center) }
             }
           }
         }

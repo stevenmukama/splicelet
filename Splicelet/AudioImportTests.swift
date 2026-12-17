@@ -5,6 +5,17 @@
 
   extension Studio {
     @MainActor func checkAudioImports(project: Project, movie: URL, silentMovie: URL) async throws {
+      let first = Sound(file: "clip", name: "First", length: 2, at: 0, duration: 2)
+      let second = Sound(file: "clip", name: "Second", length: 2, at: 2, duration: 2)
+      let overlay = Sound(file: "mix", name: "Mix", length: 3, at: 1, duration: 3)
+      let third = Sound(file: "mix", name: "Third", length: 1, at: 1.5, duration: 1)
+      let tracks = [first, second, overlay]
+      guard audioRows(tracks, from: 0, to: 4) == [[first, second], [overlay]],
+        audioRows(tracks + [third], from: 0, to: 4) == [[first, second], [overlay], [third]],
+        audioRows(tracks, from: 2, to: 3) == [[second], [overlay]],
+        audioRows([second, first], from: 0, to: 4) == [[second, first]],
+        audioRows(tracks, from: 4, to: 5).isEmpty
+      else { throw failure("Audio row spacing or order") }
       let s = Session(project)
       s.position = 0.35
       s.soloID = project.sounds.first?.id
@@ -17,12 +28,14 @@
       }
       try await s.extract(provider)
       guard let added = s.active, added.name == "Extracted audio", added.at == 0.35,
-        s.p.clips == project.clips, s.p.sounds.count == project.sounds.count + 1,
+        s.position == 0.35, s.p.clips == project.clips,
+        s.p.sounds.count == project.sounds.count + 1,
         s.soloID == nil, s.busy.isEmpty
       else { throw failure("Unexpected Photos import result") }
       let saved = try JSONDecoder().decode(Project.self, from: Data(contentsOf: project.json))
       let path = project.folder.appendingPathComponent(added.file)
-      guard saved.sounds.last == added,
+      guard saved.clips == project.clips, Array(saved.sounds.dropLast()) == project.sounds,
+        saved.sounds.last == added,
         try await AVURLAsset(url: path).loadTracks(withMediaType: .video).isEmpty,
         (await waveform(path)).max() ?? 0 > 0
       else { throw failure("Imported waveform missing") }
@@ -30,9 +43,10 @@
       guard s.p.sounds == project.sounds else { throw failure("Import undo") }
       s.redo()
       guard s.p.sounds.last == added else { throw failure("Import redo") }
-      s.position = s.p.duration
+      s.position = s.p.duration - 0.05
       try await s.addSounds([movie])
-      guard s.active?.at == 0, s.active?.id != added.id, s.p.sounds.count == saved.sounds.count + 1
+      guard s.position == s.p.duration - 0.05, s.active?.at == 0, s.active?.id != added.id,
+        s.p.sounds.count == saved.sounds.count + 1
       else { throw failure("Repeat import from Files") }
       let prior = s.p
       let originals = Set(try files.contentsOfDirectory(atPath: prior.folder.path))
