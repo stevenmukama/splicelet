@@ -71,31 +71,6 @@ extension Session {
       prepare()
     } catch { self.error = error.localizedDescription }
   }
-  func addSounds(_ urls: [URL]) async throws {
-    busy = "Adding audio…"
-    defer { busy = "" }
-    var q = p
-    let at = min(position, max(0, p.duration - 0.1))
-    var copied = [URL]()
-    do {
-      for url in urls {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let file = UUID().uuidString + "." + url.pathExtension
-        let dest = q.folder.appendingPathComponent(file)
-        try await Task.detached { try files.copyItem(at: url, to: dest) }.value
-        copied.append(dest)
-        var a = try await Sound.read(dest, file: file, at: at, limit: q.duration)
-        a.name = url.deletingPathExtension().lastPathComponent
-        q.sounds.append(a)
-      }
-    } catch {
-      for u in copied { try? files.removeItem(at: u) }
-      throw error
-    }
-    selectedSound = q.sounds.last?.id
-    apply(q, index, jump: false)
-  }
   func update(_ a: Sound, merge: Bool = false) {
     var q = p
     if isLinked(a), let original = lanes.first(where: { $0.id == a.id }),

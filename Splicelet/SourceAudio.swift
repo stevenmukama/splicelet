@@ -219,6 +219,7 @@ extension Session {
         a.volume = 1
         var q = p
         q.sounds.append(a)
+        soloID = nil
         selectedSound = a.id
         position = at
         apply(q, index, jump: false)

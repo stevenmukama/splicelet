@@ -154,10 +154,8 @@ struct Mixer: View {
   @State var pinch: Double?
   @State var panelIndex = 0
   @State var mark: Double?
-  @State var movie: PhotosPickerItem?
   @State var audioURL: URL?
   @State var countdown = 0
-  @State var pickMovie = false
   var body: some View {
     VStack(spacing: 8) {
       HStack(spacing: 14) {
@@ -183,13 +181,13 @@ struct Mixer: View {
             s.pause()
             s.showCaptions = true
           }
-          Button("From Files", systemImage: "folder") {
+          Button("Audio or video from Files", systemImage: "folder") {
             s.pause()
             importing = true
           }
           Button("Extract from video", systemImage: "film") {
             s.pause()
-            pickMovie = true
+            s.pickAudioVideo = true
           }
           Button("Record voiceover", systemImage: "mic") {
             s.pause()
@@ -262,18 +260,13 @@ struct Mixer: View {
       }.font(.caption.bold()).tint(.white).frame(height: 25)
       AudioPanel(s: s, tab: $panelIndex, mark: $mark).frame(height: 184)
     }
-    .onChange(of: panelIndex) { mark = nil }
-    .photosPicker(
-      isPresented: $pickMovie, selection: $movie, matching: .videos, preferredItemEncoding: .current
-    )
-    .onChange(of: movie) {
-      if let movie {
-        Task {
-          await s.extract(movie)
-          self.movie = nil
-        }
+    .onChange(of: s.audioNotice) {
+      if !s.audioNotice.isEmpty {
+        panelIndex = 0
+        mark = nil
       }
     }
+    .onChange(of: panelIndex) { mark = nil }
     .overlay {
       if countdown > 0 {
         ZStack {
@@ -379,7 +372,11 @@ struct Mixer: View {
                   ).id(a.id)
                 }
               }
-            }.onChange(of: s.selectedSound) { if let id = s.selectedSound { reader.scrollTo(id) } }
+            }.task(id: s.selectedSound) {
+              guard let id = s.selectedSound else { return }
+              await Task.yield()
+              if !Task.isCancelled { reader.scrollTo(id, anchor: .center) }
+            }
           }
         }
       }.overlay(alignment: .leading) {

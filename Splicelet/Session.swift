@@ -88,7 +88,9 @@ import SwiftUI
     }
     if position >= p.duration - 0.02 || player.timeControlStatus == .paused { pause() }
   }
-  func apply(_ project: Project, _ i: Int, jump: Bool = true, merge: Bool = false) {
+  func apply(
+    _ project: Project, _ i: Int, jump: Bool = true, merge: Bool = false, alreadySaved: Bool = false
+  ) {
     guard project != p else { return }
     if !merge || Date().timeIntervalSince(lastChange) > 0.45 {
       past.append(p)
@@ -96,14 +98,14 @@ import SwiftUI
     }
     lastChange = merge ? Date() : .distantPast
     future = []
-    restore(project, i, jump)
+    restore(project, i, jump, alreadySaved: alreadySaved)
   }
-  func restore(_ project: Project, _ i: Int, _ jump: Bool) {
+  func restore(_ project: Project, _ i: Int, _ jump: Bool, alreadySaved: Bool = false) {
     p = project
     index = min(i, p.clips.count - 1)
-    p.updated = Date()
+    if !alreadySaved { p.updated = Date() }
     if jump { position = p.offset(index) + p.overlap(index) }
-    do { try p.save() } catch { self.error = error.localizedDescription }
+    if !alreadySaved { do { try p.save() } catch { self.error = error.localizedDescription } }
     prepare()
   }
   func undo() {
@@ -195,5 +197,7 @@ import SwiftUI
   var markers = [Double]()
   var snapping = true
   var showCaptions = false
+  var audioNotice = ""
+  var pickAudioVideo = false
   var selectedSound: UUID?
 }

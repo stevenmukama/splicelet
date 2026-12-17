@@ -111,6 +111,8 @@
         guard still.width == 1920, still.height == 1080 else {
           throw failure("Wrong full HD dimensions")
         }
+        log("Testing Photos and Files audio extraction")
+        try await checkAudioImports(project: q, movie: full, silentMovie: u)
         q.music = nil
         q.sounds = []
         q.clips = [Clip(file: full.lastPathComponent, length: 4.3, end: 4.3)]
@@ -161,7 +163,7 @@
           throw failure("Lost clip audio")
         }
         log(
-          "PASS 720x1280 duration \(d.seconds), 1920x1080, layering, migration, split, undo, waveform, all looks, source waveform, split, detach, restore, mute and speed-adjusted audio"
+          "PASS 720x1280 duration \(d.seconds), 1920x1080, Photos and Files extraction, rollback, layering, migration, split, undo, waveform, all looks, source waveform, split, detach, restore, mute and speed-adjusted audio"
         )
       } catch { log("FAIL \(error as NSError)") }
     }

@@ -47,6 +47,7 @@ struct Editor: View {
   @Environment(\.scenePhase) var scenePhase
   @State var items = [PhotosPickerItem]()
   @State var music = false
+  @State private var pendingVideo: NSItemProvider?
   @State var expandedAudio = false
   @State var titleOrigin: CGPoint?
   @State var exporting = false
@@ -108,6 +109,19 @@ struct Editor: View {
             .ultraThickMaterial, in: .rect(cornerRadius: 22))
         }.padding()
       }
+      if !s.audioNotice.isEmpty {
+        VStack {
+          Label(s.audioNotice, systemImage: "checkmark.circle.fill").font(.caption.bold())
+            .foregroundStyle(lime).padding(12).background(.ultraThinMaterial, in: Capsule())
+            .padding(.top, 55)
+          Spacer()
+        }.allowsHitTesting(false).task(id: s.audioNotice) {
+          do {
+            try await Task.sleep(for: .seconds(3))
+            s.audioNotice = ""
+          } catch {}
+        }
+      }
       if !s.busy.isEmpty {
         Color.black.opacity(0.65).ignoresSafeArea()
         ProgressView(s.busy).padding(24).background(.regularMaterial, in: .rect(cornerRadius: 20))
@@ -164,9 +178,27 @@ struct Editor: View {
       if let input = s.recorder, !s.playing || !input.isRecording { s.endVoiceover() }
     }
     .onChange(of: items) { addClips() }
-    .fileImporter(isPresented: $music, allowedContentTypes: [.audio], allowsMultipleSelection: true)
-    { r in
-      Task { do { try await s.addSounds(r.get()) } catch { s.error = error.localizedDescription } }
+    .sheet(
+      isPresented: Binding(get: { s.pickAudioVideo }, set: { s.pickAudioVideo = $0 }),
+      onDismiss: {
+        guard let provider = pendingVideo else { return }
+        pendingVideo = nil
+        Task { do { try await s.extract(provider) } catch { s.error = error.localizedDescription } }
+      }
+    ) {
+      AudioVideoPicker { provider in
+        pendingVideo = provider
+        s.pickAudioVideo = false
+      }.ignoresSafeArea()
+    }
+    .fileImporter(
+      isPresented: $music, allowedContentTypes: [.audio, .movie], allowsMultipleSelection: true
+    ) { r in
+      Task {
+        do { try await s.addSounds(r.get()) } catch let error as CocoaError
+          where error.code == .userCancelled
+        { return } catch { s.error = error.localizedDescription }
+      }
     }
     .confirmationDialog("Export MP4 at 30 fps", isPresented: $exporting, titleVisibility: .visible)
     {
