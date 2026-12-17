@@ -87,7 +87,7 @@ extension Session {
     var stops = [0.0, p.duration, position]
     stops += p.clips.indices.map { p.offset($0) }
     for b in lanes where b.id != a.id { stops += [b.at, b.end] }
-    stops += markers
+    if let hit = nearestBeat(v, tolerance: tolerance) { stops.append(hit) }
     return stops.filter { abs($0 - v) < tolerance }.min { abs($0 - v) < abs($1 - v) } ?? v
   }
   func commit(_ a: Sound, merge: Bool = false) {
@@ -187,21 +187,6 @@ extension Session {
     if mode == "Normalize" {
       b.volume = min(1, 0.94 / Double(peak))
       commit(b)
-      return
-    }
-    if mode == "Beats" {
-      var hits = [Double]()
-      var avg = 0.0
-      for i in lo..<hi {
-        let t = a.at + Double(i) * dt - a.start
-        let v = Double(data[i])
-        if v > max(avg * 1.48, Double(peak) * 0.32), t - (hits.last ?? -1) > 0.22 {
-          hits.append(max(a.at, t))
-        }
-        avg = 0.88 * avg + 0.12 * v
-      }
-      markers = hits
-      if hits.isEmpty { error = "No clear beats found." }
       return
     }
     var intervals = [ClosedRange<Double>]()

@@ -89,7 +89,8 @@ struct Lane: View {
           }.font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
             .padding(.horizontal, selected && !editing ? 19 : 7).frame(height: 21)
           WavePlot(
-            sound: c, samples: samples, tint: tint, start: local, unit: scale, editing: editing
+            sound: c, samples: samples, tint: tint, start: local, unit: scale, editing: editing,
+            showEnergy: panelIndex == 2 && selected
           )
           .overlay {
             if editing {
@@ -197,6 +198,10 @@ struct Lane: View {
       }
     }
     if hit && !snapped { UISelectionFeedbackGenerator().selectionChanged() }
+    s.beatGuide =
+      hit
+      ? (s.nearestBeat(side == 1 ? b.end : b.at, tolerance: 0.002)
+        ?? s.nearestBeat(b.end, tolerance: 0.002)) : nil
     snapped = hit
     draft = b
     hud = (hit ? "Snap  " : "") + precise(side == 1 ? b.end : b.at) + "  •  " + precise(b.duration)
@@ -207,6 +212,7 @@ struct Lane: View {
     direction = 0
     scrolled = 0
     snapped = false
+    if isDragging { s.beatGuide = nil }
     if isDragging || vertical != 0 {
       hud = ""
       loupe = []
@@ -513,6 +519,7 @@ struct Mixer: View {
       let rows = orderedRows(sounds, origin, span)
       let active = s.active?.id
       let cursor = (s.position - origin) * unit
+      let rhythm = s.beats
       VStack(spacing: 5) {
         Canvas { ctx, size in
           let dt = pow(10, floor(log10(span / 4)))
@@ -530,11 +537,7 @@ struct Mixer: View {
                 ).foregroundColor(.secondary), at: CGPoint(x: x, y: 8))
             }
           }
-          for t in s.markers {
-            ctx.fill(
-              Path(CGRect(x: (t - origin) * unit, y: 17, width: 2, height: 8)),
-              with: .color(.orange))
-          }
+
         }.frame(height: 26)
         ZStack(alignment: .leading) {
           RoundedRectangle(cornerRadius: 7).fill(panel)
@@ -555,7 +558,8 @@ struct Mixer: View {
           .overlay {
             Color.clear.contentShape(Rectangle()).onTapGesture { loc in
               s.pause()
-              s.seek(origin + loc.x / unit)
+              let raw = origin + loc.x / unit
+              s.seek(s.nearestBeat(raw, tolerance: 8 / unit) ?? raw)
               s.followPlayhead()
             }
           }
@@ -572,6 +576,12 @@ struct Mixer: View {
             }
           }
         }
+      }.overlay(alignment: .topLeading) {
+        BeatGuides(
+          beats: rhythm, origin: origin, unit: unit, position: s.position, playing: s.playing,
+          guide: s.beatGuide
+        )
+        .allowsHitTesting(false)
       }.overlay(alignment: .leading) {
         if let mark {
           let l = max(0, min(w, (mark - origin) * unit))
@@ -602,8 +612,14 @@ struct Mixer: View {
           fit = true
         }.onTapGesture { loc in
           s.pause()
-          s.seek(origin + loc.x / unit)
+          let raw = origin + loc.x / unit
+          s.seek(s.nearestBeat(raw, tolerance: 8 / unit) ?? raw)
           s.followPlayhead()
+        }
+      }
+      .overlay {
+        if panelIndex == 2 && s.snapBeats && !rhythm.isEmpty {
+          BeatCutHandles(s: s, origin: origin, unit: unit, beats: rhythm)
         }
       }
       .coordinateSpace(name: "waveTracks")

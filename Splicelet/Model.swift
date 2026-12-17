@@ -50,6 +50,7 @@ struct Clip: Codable, Identifiable, Equatable {
   var duration: Double { time((end - start) / rate).seconds }
   var detached: Bool?, silent: Bool?, audioIn: Double?, audioOut: Double?
   var styling: Lettering?
+  var beatTransition: BeatTransition?
   var strength: Double?
   var typeStyle: Lettering {
     get { styling ?? Lettering() }
@@ -68,6 +69,7 @@ struct Clip: Codable, Identifiable, Equatable {
 struct Project: Codable, Identifiable, Equatable {
   var id = UUID(), name = "Untitled", updated = Date(), clips = [Clip](),
     canvas = CanvasSize.vertical
+  var beatMap: BeatMap?
   var captions: Captions?
   var layers: [Sound]?
   var sounds: [Sound] {

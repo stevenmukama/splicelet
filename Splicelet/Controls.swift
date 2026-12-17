@@ -39,6 +39,10 @@ extension Editor {
         }.tint(.white)
       }.padding(.top, 6)
     case .trim:
+      if let guide = s.beatGuide {
+        Label("Beat  " + precise(guide), systemImage: "metronome.fill").font(.caption.bold())
+          .foregroundStyle(beatGold)
+      }
       slide(
         "Start", Binding(get: { s.clip.start }, set: { v in s.changeTrim(v, true) }),
         c.minimum...max(c.minimum + 0.001, c.end - 0.1), "s")
@@ -96,9 +100,8 @@ extension Editor {
     case .fade:
       if s.index + 1 < s.p.clips.count {
         Text("Transition to clip \(s.index+2)").font(.headline)
-        Picker("Transition", selection: s.binding(\.dissolve)) {
-          Text("Cut").tag(false)
-          Text("Dissolve").tag(true)
+        Picker("Transition", selection: s.binding(\.transition)) {
+          ForEach(BeatTransition.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.pickerStyle(.segmented)
         Button("Preview transition") {
           s.seek(s.p.offset(s.index + 1) - 0.6)
@@ -117,6 +120,24 @@ extension Session {
       q.clips[index].start = min(v, clip.end - 0.1)
     } else {
       q.clips[index].end = max(v, clip.start + 0.1)
+    }
+    // Both source handles change the outgoing cut in a ripple timeline.
+    let boundary = q.offset(index) + q.clips[index].duration
+    let correction = nearestBeat(boundary, tolerance: min(0.09, clip.duration * 0.025))
+    beatGuide = nil
+    if let target = correction {
+      let delta = (target - boundary) * clip.rate
+      let item = q.clips[index]
+      if start && item.start - delta >= item.minimum && item.start - delta <= item.end - 0.1 {
+        q.clips[index].start -= delta
+        beatGuide = target
+      } else if !start && item.end + delta <= item.length && item.end + delta >= item.start + 0.1 {
+        q.clips[index].end += delta
+        beatGuide = target
+      }
+      if beatGuide != nil && abs(delta) > 0.001 {
+        UISelectionFeedbackGenerator().selectionChanged()
+      }
     }
     apply(q, index, jump: false, merge: true)
     position = q.offset(index) + (start ? 0 : max(0, q.clips[index].duration - 0.05))
