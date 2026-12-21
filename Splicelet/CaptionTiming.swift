@@ -26,22 +26,6 @@ extension Caption {
   }
 }
 
-// Keep the original take across spelling corrections, including the temporary
-// change in word count while replacing a word. Scale from the recorded bounds.
-struct WordTake {
-  let count: Int
-  let start: Double
-  let end: Double
-  var taps = [Double]()
-
-  func times(for words: Int, from lower: Double, to upper: Double) -> [Double] {
-    guard count == words, taps.count == count, end > start, upper > lower else { return [] }
-    if start == lower && end == upper { return taps }
-    let scale = (upper - lower) / (end - start)
-    return taps.map { lower + ($0 - start) * scale }
-  }
-}
-
 struct CaptionTiming: View {
   let s: Session
   let line: Caption
@@ -52,8 +36,7 @@ struct CaptionTiming: View {
   @State private var start: Double
   @State private var end: Double
   @State private var tapping = false
-  @State private var take: WordTake?
-  private var marks: [Double] { take?.taps ?? [] }
+  @State private var marks = [Double]()
   @State private var confirmDelete = false
   @FocusState private var typing: Bool
 
@@ -72,7 +55,7 @@ struct CaptionTiming: View {
   private var words: [String] { text.split(whereSeparator: { $0.isWhitespace }).map(String.init) }
   private var valid: Bool {
     !words.isEmpty && start >= lower && end <= upper && end - start >= 0.04
-      && (marks.isEmpty || marks.count == take?.count)
+      && (marks.isEmpty || marks.count == words.count)
   }
   var body: some View {
     NavigationStack {
@@ -81,12 +64,12 @@ struct CaptionTiming: View {
           TextField("Type a caption or lyric", text: $text, axis: .vertical)
             .lineLimit(2...5).font(.title3.weight(.semibold)).padding(16)
             .background(panel, in: .rect(cornerRadius: 16)).focused($typing)
-            .disabled(tapping)
+            .disabled(tapping).onChange(of: text) { marks = [] }
           VStack(spacing: 16) {
             boundary("Start", $start, lower, end - 0.04)
             boundary("End", $end, start + 0.04, upper)
           }.padding().background(panel, in: .rect(cornerRadius: 16)).disabled(tapping)
-          if words.count != (take?.count ?? line.words.count) && (existing || take != nil) {
+          if words.count != line.words.count && existing {
             Text("Changing the word count spaces the words evenly unless you tap their timing.")
               .font(.caption).foregroundStyle(.secondary)
           }
@@ -118,8 +101,7 @@ struct CaptionTiming: View {
                   guard now.isFinite, now >= start, now < end,
                     now >= (marks.last.map { $0 + 0.02 } ?? start)
                   else { return }
-                  guard tapping, marks.count < words.count else { return }
-                  take?.taps.append(now)
+                  marks.append(now)
                   if marks.count == words.count {
                     tapping = false
                     s.pause()
@@ -133,19 +115,18 @@ struct CaptionTiming: View {
               } else {
                 Button(marks.isEmpty ? "Start tap sync" : "Record timing again") {
                   typing = false
-                  take = WordTake(count: words.count, start: start, end: end)
+                  marks = []
                   tapping = true
                   play()
                 }.disabled(!s.ready || end <= start)
               }
               if tapping || !marks.isEmpty {
                 HStack {
-                  Text("\(marks.count) / \(take?.count ?? words.count) words").font(
-                    .caption.monospacedDigit())
+                  Text("\(marks.count) / \(words.count) words").font(.caption.monospacedDigit())
                   Spacer()
                   Button("Clear taps") {
                     s.pause()
-                    take = nil
+                    marks = []
                     tapping = false
                   }
                 }
@@ -193,6 +174,7 @@ struct CaptionTiming: View {
       Slider(value: value, in: low...max(low + 0.0001, high)).accessibilityLabel(name)
     }.disabled(high <= low).onChange(of: value.wrappedValue) {
       s.pause()
+      marks = []
       s.seek(value.wrappedValue)
       s.followPlayhead()
     }
@@ -210,8 +192,7 @@ struct CaptionTiming: View {
     var cc = project.captions ?? Captions(lines: [])
     cc.lines.removeAll { $0.id == line.id }
     if !delete {
-      let times = take?.times(for: words.count, from: start, to: end) ?? []
-      let replacement = line.timed(text: text, from: start, to: end, marks: times)
+      let replacement = line.timed(text: text, from: start, to: end, marks: marks)
       cc.lines.append(replacement)
       cc.lines.sort { $0.at < $1.at }
       s.seek(replacement.at)

@@ -47,11 +47,6 @@
       else { throw failure("Caption persistence") }
       let first = lines[0]
       let marks = [0.1, 0.32, 0.72, 1.1, 1.8]
-      let take = WordTake(count: 5, start: 0, end: 2.35, taps: marks)
-      guard take.times(for: 4, from: 0, to: 2.35).isEmpty,
-        take.times(for: 5, from: 0, to: 2.35) == marks,
-        take.times(for: 5, from: 1, to: 5.7) == marks.map({ 1 + 2 * $0 })
-      else { throw failure("Tap timing after corrections") }
       let tapped = first.timed(text: first.text, from: 0, to: 2.35, marks: marks)
       guard tapped.words.map(\.at) == marks, tapped.end == 2.35, tapped.id == first.id else {
         throw failure("Tap timing")
