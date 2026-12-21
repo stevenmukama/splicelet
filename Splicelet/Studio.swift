@@ -124,6 +124,7 @@ struct Studio: View {
                 ).background(lime, in: Circle())
               }.padding(20)
             }.frame(height: 208).clipShape(.rect(cornerRadius: 26))
+              .contentShape(RoundedRectangle(cornerRadius: 26))
           }.buttonStyle(.plain)
           HStack {
             Text("Projects").font(.title2.bold())
@@ -153,7 +154,9 @@ struct Studio: View {
                         Text(stamp(p.duration)).font(.caption2.monospacedDigit()).padding(5)
                           .background(.black.opacity(0.7), in: Capsule()).padding(8)
                       }
+                      .contentShape(RoundedRectangle(cornerRadius: 18))
                   }.buttonStyle(.plain)
+                    .accessibilityLabel("Open " + p.name)
                   HStack {
                     Text(p.name).font(.headline).lineLimit(1)
                     Spacer()

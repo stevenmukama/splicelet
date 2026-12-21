@@ -125,10 +125,13 @@ import SwiftUI
     restore(project, i, jump, alreadySaved: alreadySaved)
   }
   func restore(_ project: Project, _ i: Int, _ jump: Bool, alreadySaved: Bool = false) {
-    selectedSounds = selectedSounds.filter { id in
+    func exists(_ id: UUID) -> Bool {
       project.sounds.contains(where: { $0.id == id })
         || project.clips.contains(where: { $0.id == id && $0.detached != true })
     }
+    selectedSounds = selectedSounds.filter(exists)
+    if let selectedSound, !exists(selectedSound) { self.selectedSound = nil }
+    if let soloID, !exists(soloID) { self.soloID = nil }
     p = project
     index = min(i, p.clips.count - 1)
     if !alreadySaved { p.updated = Date() }
@@ -138,12 +141,14 @@ import SwiftUI
   }
   func undo() {
     if let a = past.popLast() {
+      lastChange = .distantPast
       future.append(p)
       restore(a, index, true)
     }
   }
   func redo() {
     if let a = future.popLast() {
+      lastChange = .distantPast
       past.append(p)
       restore(a, index, true)
     }
