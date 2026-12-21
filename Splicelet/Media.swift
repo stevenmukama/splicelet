@@ -120,7 +120,10 @@ struct Thumb: View {
           ).clipped()
         }
       }
-    }.task(id: clip.file + String(clip.start)) {
+    }
+    // A scaled-to-fill image can extend outside its frame even when clipped.
+    .contentShape(Rectangle())
+    .task(id: clip.file + String(clip.start)) {
       let g = AVAssetImageGenerator(
         asset: AVURLAsset(url: project.folder.appendingPathComponent(clip.file)))
       g.appliesPreferredTrackTransform = true

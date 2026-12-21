@@ -32,7 +32,7 @@ Tap a clip to select it. In **Trim**, drag the clip to move it or drag either en
 
 Double-tap a clip to expand the editor and open **Volume**. On the selected waveform, tap to insert a keyframe at the current level. Drag a dot horizontally for timing or vertically for level. Drag away from the dots to adjust clip volume. Drag the white arrows for fades. Use the sliders for fine adjustments. Red bars mark estimated peaks near full scale on a single clip. They do not measure clipping in the complete mix.
 
-Pinch to zoom, swipe with two fingers to navigate, or double-tap the ruler to fit the project. The layout menu beside zoom changes row height. Drag the up/down arrows in a selected clip header to reorder visible rows for the current editing session. Long-press a clip to choose its color, copy, solo or lock it. Colors and height are local display preferences.
+Drag the ruler or video strip right to move the playhead forward and left to move it back. At 1× the whole project stays visible. Pinch to zoom, swipe with two fingers to pan a zoomed timeline, or double-tap the ruler to fit the project. The layout menu beside zoom changes row height. Drag the up/down arrows in a selected clip header to reorder visible rows for the current editing session. Long-press a clip to choose its color, copy, solo or lock it. Colors and height are local display preferences.
 
 ## Beat Studio
 

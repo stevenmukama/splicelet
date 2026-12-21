@@ -3,6 +3,15 @@
   import SwiftUI
   extension Studio {
     @MainActor func audioTests(_ p: Project, _ log: (String) -> Void) async throws {
+      let full = TimelineWindow(duration: 12, zoom: 1, width: 360, position: 6, preferred: nil)
+      let close = TimelineWindow(duration: 12, zoom: 4, width: 360, position: 6, preferred: nil)
+      guard full.origin == 0, full.scrub(from: 6, pixels: 60) == 8,
+        full.scrub(from: 6, pixels: -60) == 4,
+        full.scrub(from: 0, pixels: -30) == 0, full.scrub(from: 11, pixels: 90) == 12,
+        close.scrub(from: 6, pixels: 60) == 6.5, close.scrub(from: 6, pixels: -60) == 5.5,
+        close.visibleStart(at: 6.5) == close.origin, close.visibleStart(at: 8) == 5,
+        close.visibleStart(at: 4) == 4
+      else { throw failure("Playhead drag direction or viewport") }
       var q = p
       log("Testing Beat Studio")
       try await beatTests(p)
@@ -32,6 +41,23 @@
       }
       let editor = Session(draft)
       let pair = Array(draft.sounds.prefix(2))
+      let history = Session(draft)
+      history.soloID = pair[0].id
+      history.selectedSound = pair[0].id
+      history.deleteSound(pair[0])
+      guard history.soloID == nil, history.selectedSound == nil else {
+        throw failure("Deleted solo remained active")
+      }
+      history.undo()
+      var adjusted = pair[0]
+      adjusted.volume = 0.1
+      history.commit(adjusted, merge: true)
+      history.undo()
+      adjusted.volume = 0.8
+      history.commit(adjusted, merge: true)
+      history.undo()
+      guard history.p.sounds == draft.sounds else { throw failure("Lost slider undo after undo") }
+      history.rebuild?.cancel()
       let grouped = try editor.arrange(.group, pair)
       guard grouped.audioGroups?.count == 1, grouped.sounds[0].groupID == grouped.sounds[1].groupID
       else { throw failure("Group") }

@@ -295,13 +295,39 @@ struct Lane: View {
       }
   }
 }
+// The ruler moves the playhead. Only the portion past a visible edge scrolls
+// the viewport. At 1x the entire project stays in view.
+struct TimelineWindow {
+  let duration: Double
+  let span: Double
+  let unit: Double
+  let origin: Double
+
+  init(duration: Double, zoom: Double, width: Double, position: Double, preferred: Double?) {
+    self.duration = duration
+    span = max(0.001, min(duration, max(0.08, duration / max(1, zoom))))
+    unit = max(1, width) / max(0.001, span)
+    let start = preferred ?? (position - span / 2)
+    origin = max(0, min(duration - span, position, max(position - span, start)))
+  }
+
+  func visibleStart(at position: Double) -> Double {
+    max(0, min(duration - span, position, max(position - span, origin)))
+  }
+
+  func scrub(from position: Double, pixels: Double) -> Double {
+    max(0, min(duration, position + pixels / unit))
+  }
+}
 struct Mixer: View {
   let s: Session
   @Binding var importing: Bool
   @Binding var expanded: Bool
   var close: () -> Void
   @State var scale = 1.0
-  @State var base: Double?
+  @State private var lastDrag = 0.0
+  @GestureState private var scrubbing = false
+  @State private var windowStart: Double?
   @State var pinch: Double?
   @State var panelIndex = 0
   @State var mark: Double?
@@ -309,7 +335,6 @@ struct Mixer: View {
   @State var countdown = 0
   @State private var hud = ""
   @State private var loupe = [Float]()
-  @State private var fit = false
   @State private var rowOrder = [UUID]()
   @State private var frozen: [[Sound]]?
   @State private var selectMode = false
@@ -319,7 +344,7 @@ struct Mixer: View {
   func remember() {
     layout.order = rowOrder
     layout.zoom = scale
-    layout.fit = fit
+    layout.fit = scale == 1
     layout.playhead = s.position
     if let data = try? JSONEncoder().encode(layout) {
       UserDefaults.standard.set(data, forKey: layoutKey)
@@ -356,11 +381,14 @@ struct Mixer: View {
             UISelectionFeedbackGenerator().selectionChanged()
           },
           scroll: { delta in
-            guard !fit && scale > 1 else { return 0 }
+            guard scale > 1 else { return 0 }
+            let old = windowStart ?? origin
+            let next = max(0, min(s.p.duration - span, old + delta))
+            guard next != old else { return 0 }
             if frozen == nil { frozen = rows }
-            let old = s.position
-            s.seek(old + delta)
-            return s.position - old
+            windowStart = next
+            s.seek(s.position + next - old)
+            return next - old
           }, category: AppStorage(wrappedValue: "", "audio.role." + a.id.uuidString)
         )
         .zIndex(active == a.id ? 1 : 0)
@@ -452,7 +480,7 @@ struct Mixer: View {
         Spacer()
         Text(precise(s.p.duration)).foregroundStyle(.secondary)
       }.font(.system(size: 13, weight: .semibold, design: .monospaced)).tint(.white)
-      LevelMeter(s:s)
+      LevelMeter(s: s)
       tracks.frame(height: expanded ? nil : (panelIndex == 1 ? 226 : 205))
         .overlay(alignment: .top) {
           if !hud.isEmpty {
@@ -475,14 +503,14 @@ struct Mixer: View {
         .onChange(of: hud) { if hud.isEmpty { frozen = nil } }
       HStack(spacing: 12) {
         Button {
-          fit = false
+          windowStart = nil
           scale = max(1, scale / 2)
         } label: {
           Image(systemName: "minus.magnifyingglass")
         }
         Text(String(format: "%.1f×", scale)).font(.caption.monospacedDigit()).frame(minWidth: 30)
         Button {
-          fit = false
+          windowStart = nil
           scale = min(256, scale * 2)
         } label: {
           Image(systemName: "plus.magnifyingglass")
@@ -495,7 +523,7 @@ struct Mixer: View {
           }
           Button("Fit project", systemImage: "arrow.left.and.right") {
             scale = 1
-            fit = true
+            windowStart = nil
           }
           Button("Reset row order", systemImage: "arrow.counterclockwise") { rowOrder = [] }
         } label: {
@@ -531,7 +559,7 @@ struct Mixer: View {
         layout = saved
         rowOrder = saved.order
         scale = saved.zoom
-        fit = saved.fit
+        windowStart = nil
         if s.position == 0 && !s.playing {
           s.seek(saved.playhead)
           s.followPlayhead()
@@ -592,12 +620,27 @@ struct Mixer: View {
       audioURL = try await AudioFiles.m4a(edit.asset, mix: edit.audio)
     } catch { s.error = error.localizedDescription }
   }
+  private func scrubGesture(_ window: TimelineWindow) -> some Gesture {
+    DragGesture(minimumDistance: 2, coordinateSpace: .named("waveTracks"))
+      .updating($scrubbing) { _, active, _ in active = true }
+      .onChanged { v in
+        guard pinch == nil else { return }
+        if lastDrag == 0 { s.pause() }
+        let delta = v.translation.width - lastDrag
+        lastDrag = v.translation.width
+        s.seek(window.scrub(from: s.position, pixels: delta))
+        windowStart = window.visibleStart(at: s.position)
+        s.followPlayhead()
+      }.onEnded { _ in lastDrag = 0 }
+  }
   var tracks: some View {
     GeometryReader { g in
       let w = g.size.width
-      let span = max(0.08, s.p.duration / scale)
-      let origin = fit ? 0 : s.position - span / 2
-      let unit = max(1, w) / span
+      let window = TimelineWindow(
+        duration: s.p.duration, zoom: scale, width: w, position: s.position, preferred: windowStart)
+      let span = window.span
+      let origin = window.origin
+      let unit = window.unit
       let sounds = s.lanes.filter { a in
         !layout.hidden.contains(a.id) && a.groupID.map(layout.collapsed.contains) != true
       }
@@ -640,14 +683,6 @@ struct Mixer: View {
             }
           }
         }.frame(width: w, height: 32).clipped()
-          .overlay {
-            Color.clear.contentShape(Rectangle()).onTapGesture { loc in
-              s.pause()
-              let raw = origin + loc.x / unit
-              s.seek(s.nearestBeat(raw, tolerance: 8 / unit) ?? raw)
-              s.followPlayhead()
-            }
-          }
         if sounds.isEmpty {
           Text(
             s.lanes.isEmpty
@@ -692,22 +727,32 @@ struct Mixer: View {
       .background(Color.white.opacity(0.018), in: .rect(cornerRadius: 10))
       .overlay(alignment: .top) {
         Color.clear.frame(height: 63).contentShape(Rectangle()).gesture(
-          DragGesture(minimumDistance: 2).onChanged { v in
-            if base == nil {
-              s.pause()
-              base = s.position
-            }
-            s.seek((base ?? s.position) - v.translation.width / unit)
-            s.followPlayhead()
-          }.onEnded { _ in base = nil }
-        ).onTapGesture(count: 2) {
+          scrubGesture(window)
+        )
+        .onTapGesture(count: 2) {
           scale = 1
-          fit = true
+          windowStart = nil
         }.onTapGesture { loc in
           s.pause()
+          windowStart = origin
           let raw = origin + loc.x / unit
           s.seek(s.nearestBeat(raw, tolerance: 8 / unit) ?? raw)
           s.followPlayhead()
+        }
+      }
+      .overlay(alignment: .topLeading) {
+        // On the line itself drag the playhead, not the sound underneath it.
+        // Leave the envelope surface and selection taps available in their modes.
+        if !selectMode && panelIndex != 1 {
+          let nearTrim =
+            s.active.map {
+              abs($0.at - s.position) * unit < 20 || abs($0.end - s.position) * unit < 20
+            } ?? false
+          Color.clear.frame(width: 18).contentShape(Rectangle())
+            .gesture(scrubGesture(window))
+            .allowsHitTesting(scrubbing || !nearTrim)
+            .padding(.top, 63)
+            .offset(x: min(max(0, w - 18), max(0, cursor - 9)))
         }
       }
       .overlay {
@@ -715,12 +760,22 @@ struct Mixer: View {
           BeatCutHandles(s: s, origin: origin, unit: unit, beats: rhythm)
         }
       }
+      .onChange(of: scrubbing) { if !scrubbing { lastDrag = 0 } }
+      .onChange(of: origin) {
+        if windowStart != nil && windowStart != origin { windowStart = origin }
+      }
       .coordinateSpace(name: "waveTracks")
       .background(
         TwoFingerScroll { dx in
-          guard hud.isEmpty else { return }
+          guard hud.isEmpty, pinch == nil, !scrubbing else { return }
           s.pause()
-          s.seek(s.position - dx / unit)
+          if span >= s.p.duration {
+            s.seek(window.scrub(from: s.position, pixels: dx))
+          } else {
+            let next = max(0, min(s.p.duration - span, origin - dx / unit))
+            windowStart = next
+            s.seek(s.position + next - origin)
+          }
           s.followPlayhead()
         }
       )
@@ -729,7 +784,7 @@ struct Mixer: View {
           if !hud.isEmpty { return }
           if pinch == nil {
             pinch = scale
-            fit = false
+            windowStart = nil
           }
           scale = min(256, max(1, (pinch ?? 1) * v.magnification))
         }.onEnded { _ in pinch = nil })
