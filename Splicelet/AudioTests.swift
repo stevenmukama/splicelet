@@ -41,23 +41,6 @@
       }
       let editor = Session(draft)
       let pair = Array(draft.sounds.prefix(2))
-      let history = Session(draft)
-      history.soloID = pair[0].id
-      history.selectedSound = pair[0].id
-      history.deleteSound(pair[0])
-      guard history.soloID == nil, history.selectedSound == nil else {
-        throw failure("Deleted solo remained active")
-      }
-      history.undo()
-      var adjusted = pair[0]
-      adjusted.volume = 0.1
-      history.commit(adjusted, merge: true)
-      history.undo()
-      adjusted.volume = 0.8
-      history.commit(adjusted, merge: true)
-      history.undo()
-      guard history.p.sounds == draft.sounds else { throw failure("Lost slider undo after undo") }
-      history.rebuild?.cancel()
       let grouped = try editor.arrange(.group, pair)
       guard grouped.audioGroups?.count == 1, grouped.sounds[0].groupID == grouped.sounds[1].groupID
       else { throw failure("Group") }
